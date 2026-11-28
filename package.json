@@ -1,0 +1,36 @@
+{
+  "name": "dst-server-panel",
+  "productName": "Linux_DST服务管理",
+  "version": "0.1.2",
+  "description": "饥荒联机版 Linux 专用服务器傻瓜式管理客户端",
+  "main": "electron/main.mjs",
+  "author": "梨安",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "node scripts/build-win.mjs",
+    "build:mac": "node scripts/build-mac.mjs",
+    "test": "node --test \"tests/node/**/*.test.mjs\"",
+    "test:agent": "python3 -m unittest discover -s tests/agent -t . -p \"test_*.py\"",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "ssh2": "^1.16.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^26.18.0"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/liananlychee/dst-server-manager.git"
+  },
+  "homepage": "https://github.com/liananlychee/dst-server-manager#readme",
+  "bugs": {
+    "url": "https://github.com/liananlychee/dst-server-manager/issues"
+  }
+}
