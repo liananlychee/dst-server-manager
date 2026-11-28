@@ -1,6 +1,6 @@
 # DST 云服务器管理面板
 
-通过 SSH 管理 Linux 上的《饥荒联机版》专用服务器。支持 Windows 和 macOS，应用内名称为 **Linux_DST服务管理**。
+通过 SSH 管理 Linux 上的《饥荒联机版》专用服务器。支持 Windows、macOS 和 Linux 桌面，应用内名称为 **Linux_DST服务管理**。
 
 **模组一键管理，世界自由配置。** 从空白服务器部署，到开服、查看玩家、备份和维护，都可以在图形界面完成。
 
@@ -12,10 +12,23 @@
 | --- | --- | --- |
 | macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-macOS-universal.dmg) | 挂载后，将应用拖入 Applications |
 | Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Windows-x64.exe) | 运行安装程序，可选择安装位置 |
+| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-x86_64.AppImage) | 赋予执行权限后运行 |
+| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-amd64.deb) | 使用软件安装器或 `sudo apt install ./文件名.deb` |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
 macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均已做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows 已做安装包完整性与内容校验，并已由用户在 Windows 实机完成安装和启动验证。
+
+Linux 两种包已完成归档完整性、x86_64 架构、应用源码和资源一致性校验，尚未完成 Linux 桌面启动验证。需要图形桌面；无桌面的游戏服务器继续由桌面客户端通过 SSH 管理。
+
+AppImage 运行方法：
+
+```sh
+chmod +x DST-Server-Manager-0.1.2-Linux-x86_64.AppImage
+./DST-Server-Manager-0.1.2-Linux-x86_64.AppImage
+```
+
+如果系统提示缺少 FUSE，可使用 DEB，或执行 `./DST-Server-Manager-0.1.2-Linux-x86_64.AppImage --appimage-extract-and-run`。
 
 ## 主要功能
 
@@ -63,6 +76,9 @@ pnpm run build:win -- --installer-only
 
 # macOS 通用版拖拽安装 DMG，需要在 Mac 上构建
 pnpm run build:mac
+
+# Linux x64 AppImage 与 DEB
+pnpm run build:linux
 ```
 
 产物默认写入 `dist/`，可用 `OUTPUT_DIR` 指定输出目录。构建过程使用独立临时目录并自动清理。也可直接使用 `pnpm run dist:win -- --win nsis --x64`、`pnpm run dist:mac`。
@@ -73,7 +89,7 @@ pnpm run build:mac
 agent/       Linux 端 Python 管理脚本与固定 root 入口
 electron/    主进程、SSH、文件传输和本机存储
 src/         界面、主题和应用图标
-build/       macOS / Windows 应用图标
+build/       各平台应用图标
 scripts/     发行包构建脚本
 tests/       Python 与 Node 回归测试
 docs/        使用说明

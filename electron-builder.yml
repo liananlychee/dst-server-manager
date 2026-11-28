@@ -64,6 +64,19 @@ dmg:
       path: /Applications
 linux:
   icon: build/icon.png
+  executableName: dst-server-panel
+  syncDesktopName: true
+  publish: null
   target:
-    - AppImage
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
   category: Utility
+  artifactName: DST-Server-Manager-${version}-Linux-${arch}.${ext}
+appImage:
+  executableArgs: []
+deb:
+  maintainer: 梨安 <186454404+liananlychee@users.noreply.github.com>

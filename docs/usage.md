@@ -1,12 +1,12 @@
 # 使用说明
 
-一个 Windows / macOS 桌面客户端，用来远程管理 Linux 服务器上的《饥荒联机版》专用服务器：
+一个 Windows / macOS / Linux 桌面客户端，用来远程管理 Linux 服务器上的《饥荒联机版》专用服务器：
 装环境、开房间、改设置、管模组、看日志、备份回档、定时任务，全部点鼠标完成，不用再背 `z.sh` 的菜单编号。
 
 ## 它是怎么工作的
 
 ```
-Windows / macOS 客户端 (Electron)
+Windows / macOS / Linux 桌面客户端 (Electron)
    │  SSH（密码或私钥，凭据用系统密钥加密存在本机）
    ▼
 Linux 服务器

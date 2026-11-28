@@ -4,6 +4,8 @@ outputs/
 feed/
 *.dmg
 *.exe
+*.AppImage
+*.deb
 *.blockmap
 *.log
 .DS_Store
