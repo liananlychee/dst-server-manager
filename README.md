@@ -10,8 +10,8 @@
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST%E4%BA%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%AE%A1%E7%90%86%E9%9D%A2%E6%9D%BF-20261128.dmg) | 挂载后，将应用拖入 Applications |
-| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST%E4%BA%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%AE%A1%E7%90%86%E9%9D%A2%E6%9D%BF-20261128.exe) | 运行安装程序，可选择安装位置 |
+| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-macOS-universal.dmg) | 挂载后，将应用拖入 Applications |
+| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Windows-x64.exe) | 运行安装程序，可选择安装位置 |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
