@@ -15,7 +15,7 @@
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
-macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均已做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows 已做安装包完整性与内容校验，尚未做 Windows 真机安装测试。
+macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均已做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows 已做安装包完整性与内容校验，并已由用户在 Windows 实机完成安装和启动验证。
 
 ## 主要功能
 
