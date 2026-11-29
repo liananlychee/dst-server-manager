@@ -8,6 +8,75 @@ import dst_agent as agent
 
 
 class TestWorldFiles(AgentTestCase):
+    def test_game_rewritten_header_survives_read_edit_and_second_start(self):
+        self.make_cluster()
+        saved = {}
+        for shard in agent.SHARDS:
+            path = os.path.join(agent.shard_dir("1", shard), "worldgenoverride.lua")
+            # 初次启动时仍是面板创建的普通 Lua 文件。
+            agent.prepare_world_settings("1", shard, self.ctx())
+            preset = "SURVIVAL_TOGETHER_CLASSIC" if shard == "Master" else "DST_CAVE"
+            rewritten = 'KLEI     1 return {override_enabled=true,worldgen_preset="%s",settings_preset="%s",overrides={day="longday",custom={flag=false}}}\n' % (preset, preset)
+            agent.write_atomic(path, rewritten)
+            snapshot = os.path.join(agent.shard_dir("1", shard), "save", "session", "existing", "0000000001")
+            agent.write_atomic(snapshot, "original world and character progress")
+            saved[snapshot] = agent.read_text(snapshot)
+            worlds = agent.op_cluster_world_get({"name": "1", "shards": [shard]}, self.ctx())["worlds"]
+            self.assertEqual(worlds[shard]["overrides"]["day"], "longday")
+            self.assertEqual(agent.read_text(path), rewritten)
+            agent.prepare_world_settings("1", shard, self.ctx())
+            self.assertEqual(agent.read_text(path), rewritten)
+            agent.op_cluster_world_set({"name": "1", "shards": [shard], "overrides": {"autumn": "verylongseason"}}, self.ctx())
+            data = agent.parse_level_override(agent.read_text(path))
+            self.assertEqual(data["extra"]["worldgen_preset"], {"__raw__": '"%s"' % preset})
+            self.assertEqual(data["overrides"]["custom"], {"__raw__": "{flag=false}"})
+            # 再次保存后游戏重新加回同一格式头，仍能通过下一次启动校验。
+            agent.write_atomic(path, "KLEI     1 " + agent.read_text(path))
+        with mock.patch.object(agent, "is_running", return_value=False), \
+                mock.patch.object(agent, "start_shard", side_effect=lambda name, shard, ctx, **kwargs: {"shard": shard, "state": "ok", "message": "ready"}) as start, \
+                mock.patch.object(agent, "cluster_info", return_value={}), \
+                mock.patch.object(agent, "op_mods_download") as download:
+            result = agent.op_server_start({"name": "1", "options": {}}, self.ctx())
+        self.assertTrue(all(item["state"] == "ok" for item in result["results"]))
+        self.assertEqual(start.call_count, 2)
+        download.assert_not_called()
+        self.assertEqual({path: agent.read_text(path) for path in saved}, saved)
+
+    def test_klei_header_and_bom_are_normalized_only_for_lua_validation(self):
+        raw = '\ufeffKLEI     1 return -- persisted world settings\n{override_enabled=true,overrides={day="longday"}}'
+        with mock.patch.object(agent, "validate_lua") as compile_lua:
+            data = agent.validate_world_override(raw, "worldgenoverride.lua", compile_lua=True)
+        self.assertEqual(data["overrides"], {"day": "longday"})
+        self.assertTrue(compile_lua.call_args[0][0].startswith("return --"))
+        self.assertNotIn("KLEI", compile_lua.call_args[0][0])
+        self.assertEqual(agent.parse_level_override('return --[=[comment]=]\n{}')["overrides"], {})
+
+    def test_prefixed_full_level_definition_keeps_metadata_and_raw_editor(self):
+        self.make_cluster(caves=False)
+        raw = 'KLEI     1 return {id="CUSTOM",name="World",desc="Original",location="forest",version=4,overrides={grass="rare"}}'
+        path = self.legacy("Master", raw)
+        agent.prepare_world_settings("1", "Master", self.ctx())
+        self.assertEqual(agent.read_text(path), raw)
+        edited = raw.replace('grass="rare"', 'grass="often"')
+        agent.op_cluster_config_set({"name": "1", "rawWorld": {"Master": edited}}, self.ctx())
+        data = agent.parse_level_override(agent.read_text(path))
+        self.assertTrue(agent.complete_level_definition(data))
+        self.assertEqual(data["extra"]["id"], {"__raw__": '"CUSTOM"'})
+        self.assertEqual(data["extra"]["version"], {"__raw__": "4"})
+        self.assertEqual(data["overrides"]["grass"], "often")
+
+    def test_unknown_or_invalid_headers_are_not_silently_repaired(self):
+        for text in ('KLEI     2 return {}', 'prefix KLEI     1 return {}', 'KLEI     1 \x00compressed', 'return ; {}', 'return , {}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                agent.parse_level_override(text)
+        self.make_cluster(caves=False)
+        path = os.path.join(agent.shard_dir("1", "Master"), "worldgenoverride.lua")
+        agent.write_atomic(path, 'KLEI     2 return {}')
+        with self.assertRaises(agent.AgentError) as caught:
+            agent.op_cluster_world_get({"name": "1"}, self.ctx())
+        self.assertIn("地面 worldgenoverride.lua", str(caught.exception))
+        self.assertEqual(agent.read_text(path), 'KLEI     2 return {}')
+
     def legacy(self, shard, text):
         base = agent.shard_dir("1", shard)
         user_path = os.path.join(base, "worldgenoverride.lua")

@@ -28,6 +28,7 @@ class TestEnvironmentChecks(AgentTestCase):
         with mock.patch.object(agent, "op_system_info", return_value=info), \
                 mock.patch.object(agent, "which", return_value="/usr/bin/tool"), \
                 mock.patch.object(agent.os.path, "isfile", return_value=True), \
+                mock.patch.object(agent, "environment_32bit_runtime", return_value={"loader": True, "libstdcpp": True}), \
                 mock.patch.object(agent, "environment_binary", return_value=binary or {"ok": True, "missing": [], "detail": "ok"}), \
                 mock.patch.object(agent, "environment_network", return_value=[{"id": "network.steam", "label": "网络", "ok": False, "required": False, "group": "network", "detail": "timeout", "fixable": False}]):
             return agent.op_env_check({"network": network}, self.ctx())

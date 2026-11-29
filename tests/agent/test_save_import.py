@@ -86,6 +86,21 @@ class TestSaveImport(AgentTestCase):
         self.assertNotIn(ticket["ticket"], agent.UPLOAD_TICKETS)
         self.assert_clean()
 
+    def test_game_rewritten_world_headers_import_without_changing_saved_bytes(self):
+        entries = self.entries()
+        for shard in agent.SHARDS:
+            entries[shard + "/leveldataoverride.lua"] = "KLEI     1 " + entries[shard + "/leveldataoverride.lua"]
+            entries[shard + "/worldgenoverride.lua"] = 'KLEI     1 return {override_enabled=true,overrides={day="longday"}}'
+        with mock.patch.object(agent, "start_shard") as start, mock.patch.object(agent, "stop_shard") as stop:
+            result = self.commit(self.prepare(entries))
+        start.assert_not_called()
+        stop.assert_not_called()
+        for name, original in entries.items():
+            with open(os.path.join(agent.cluster_dir(result["cluster"]), name), "rb") as handle:
+                self.assertEqual(handle.read(), original.encode("utf8"), name)
+        worlds = agent.op_cluster_world_get({"name": result["cluster"]}, self.ctx())["worlds"]
+        self.assertEqual(worlds["Master"]["overrides"]["day"], "longday")
+
     def test_existing_rooms_untouched_and_conflicting_ports_reassigned(self):
         self.make_cluster("1")
         before = {}

@@ -6,18 +6,18 @@
 
 ## 下载
 
-当前版本：**v0.1.2**，包含服务端管理脚本 **0.1.19**。
+当前 Windows / macOS 版本：**v0.1.3（20261129）**，包含服务端管理脚本 **0.1.20**。[查看更新记录](CHANGELOG.md)
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-macOS-universal.dmg) | 挂载后，将应用拖入 Applications |
-| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Windows-x64.exe) | 运行安装程序，可选择安装位置 |
-| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-x86_64.AppImage) | 赋予执行权限后运行 |
-| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-amd64.deb) | 使用软件安装器或 `sudo apt install ./文件名.deb` |
+| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.3/DST-Server-Manager-macOS-universal-20261129.dmg) | 挂载后，将应用拖入 Applications |
+| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.3/DST-Server-Manager-Windows-x64-20261129.exe) | 运行安装程序，可选择安装位置 |
+| Linux · x86_64 便携版（v0.1.2） | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-x86_64.AppImage) | 上一版本，尚未包含 v0.1.3 修复 |
+| Ubuntu / Debian · amd64（v0.1.2） | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-amd64.deb) | 上一版本，使用软件安装器安装 |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
-macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均已做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows 已做安装包完整性与内容校验，并已由用户在 Windows 实机完成安装和启动验证。
+macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows v0.1.3 做安装包完整性与内容校验，尚未做本版 Windows 实机安装。此前 v0.1.2 已由用户完成 Windows 实机安装和启动验证。
 
 Linux 两种包已完成归档完整性、x86_64 架构、应用源码和资源一致性校验，尚未完成 Linux 桌面启动验证。需要图形桌面；无桌面的游戏服务器继续由桌面客户端通过 SSH 管理。
 
@@ -40,6 +40,8 @@ chmod +x DST-Server-Manager-0.1.2-Linux-x86_64.AppImage
 - **维护与外观**：保存与备份、恢复和回档、磁盘清理、资源优化、定时任务、安全更新；五套主题、明暗模式和自定义配色。
 
 ## 第一次开服
+
+游戏服务器需要 x86_64 架构及 SteamCMD 所需的 32 位运行库，可使用 Ubuntu 24.04 LTS、Debian 12/13 或提供兼容库的 EL9 系统。EL10 系列默认软件源已移除 i686 库，面板会在部署前提示这一限制；切换为 64 位游戏服务端仍不能免除 SteamCMD 的 32 位依赖。EL 系列系统的软件源若缺少 screen，还需启用对应版本的 Fedora EPEL 软件源。
 
 1. 添加 Linux 服务器的 SSH 地址、端口和登录方式。
 2. 在「环境部署」检测服务器，一键补齐依赖、SteamCMD 和游戏服务端。
@@ -82,6 +84,8 @@ pnpm run build:linux
 ```
 
 产物默认写入 `dist/`，可用 `OUTPUT_DIR` 指定输出目录。构建过程使用独立临时目录并自动清理。也可直接使用 `pnpm run dist:win -- --win nsis --x64`、`pnpm run dist:mac`。
+
+日期命名发行包可设置 `RELEASE_DATE=20261129` 后运行 `build:win -- --installer-only` 或 `build:mac`，输出文件名以 `20261129.exe`／`20261129.dmg` 结尾。
 
 ## 项目结构
 

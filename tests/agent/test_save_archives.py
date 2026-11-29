@@ -69,6 +69,15 @@ class TestSaveArchives(AgentTestCase):
             agent.op_backups_restore({"file": uploaded["file"]}, self.ctx())
             self.assertEqual(agent.read_text(os.path.join(agent.shard_dir("1", "Master"), "save", "session", "world")), "saved")
 
+    def test_uploaded_backup_accepts_game_rewritten_world_header_without_reencoding(self):
+        raw = 'KLEI     1 return {override_enabled=true,overrides={day="longday"}}'
+        uploaded = self.upload(self.package({"Master/save/session/world": "saved-world",
+                                            "Master/worldgenoverride.lua": raw}))
+        agent.op_backups_restore({"file": uploaded["file"]}, self.ctx())
+        path = os.path.join(agent.shard_dir("1", "Master"), "worldgenoverride.lua")
+        self.assertEqual(agent.read_text(path), raw)
+        self.assertEqual(agent.op_cluster_world_get({"name": "1", "shards": ["Master"]}, self.ctx())["worlds"]["Master"]["overrides"]["day"], "longday")
+
     def test_underscored_target_and_original_backup_compatibility(self):
         self.make_cluster("slot_2")
         uploaded = self.upload(self.package({"Master/save/world": "data"}), name="slot_2")

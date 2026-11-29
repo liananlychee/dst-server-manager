@@ -51,7 +51,7 @@ from contextlib import contextmanager
 
 CONFIG_WRITE_LOCK = threading.RLock()
 
-AGENT_VERSION = "0.1.19"
+AGENT_VERSION = "0.1.20"
 PREFIX = "DST_"
 SHARDS = ("Master", "Caves")
 SCREEN_LABEL = {"Master": u"地面", "Caves": u"洞穴"}
@@ -306,6 +306,64 @@ def package_manager():
         if path:
             return name
     return None
+
+
+def os_release_info():
+    values = {}
+    for line in read_text("/etc/os-release").splitlines():
+        key, separator, value = line.partition("=")
+        if not separator or key not in ("ID", "ID_LIKE", "VERSION_ID", "PRETTY_NAME", "PLATFORM_ID"):
+            continue
+        try:
+            parts = shlex.split(value, comments=True)
+        except ValueError:
+            continue
+        if len(parts) == 1:
+            values[key] = parts[0]
+    return {"id": values.get("ID", "").lower(), "idLike": values.get("ID_LIKE", "").lower().split(),
+            "version": values.get("VERSION_ID", ""), "name": values.get("PRETTY_NAME", ""),
+            "platformId": values.get("PLATFORM_ID", "")}
+
+
+def rpm_without_multilib(distribution):
+    base = re.match(r"^platform:el(\d+)$", distribution.get("platformId", ""))
+    if base:
+        return int(base.group(1)) >= 10
+    # 衍生系统可能使用自有版本号（如 2023），不能直接当作 EL 大版本。
+    major = re.match(r"^(\d+)(?:\.|$)", distribution.get("version", ""))
+    return bool(distribution.get("id", "") in ("rhel", "centos", "rocky", "almalinux", "ol")
+                and major and int(major.group(1)) >= 10)
+
+
+def is_x86_elf32(path):
+    try:
+        with open(path, "rb") as source:
+            header = source.read(20)
+        return len(header) == 20 and header[:6] == b"\x7fELF\x01\x01" and header[18:20] == b"\x03\x00"
+    except OSError:
+        return False
+
+
+def environment_32bit_runtime():
+    return {
+        "loader": any(is_x86_elf32(path) for path in (
+            "/lib/ld-linux.so.2", "/lib32/ld-linux.so.2", "/lib/i386-linux-gnu/ld-linux.so.2")),
+        "libstdcpp": any(is_x86_elf32(path) for path in (
+            "/usr/lib32/libstdc++.so.6", "/usr/lib/i386-linux-gnu/libstdc++.so.6",
+            "/lib/i386-linux-gnu/libstdc++.so.6", "/usr/lib/libstdc++.so.6", "/lib/libstdc++.so.6")),
+    }
+
+
+def environment_compatibility(distribution, runtime32):
+    no_multilib = rpm_without_multilib(distribution)
+    compatible = not no_multilib or all(runtime32.get(key) for key in ("loader", "libstdcpp"))
+    name = distribution.get("name") or u"EL 10 系列系统"
+    detail = (u"%s 的系统软件源已移除 i686（32 位）运行库，SteamCMD 仍需要这些库。"
+              u"面板无法在此系统自动补齐开服环境；请使用 Ubuntu 24.04 LTS、Debian 12/13，"
+              u"或提供 32 位运行库的 EL 9 系统。切换游戏为 64 位不能解决 SteamCMD 的依赖。" % name
+              if not compatible else u"检测到已有 32 位兼容运行库；系统源不再提供这些库，保留现有环境"
+              if no_multilib else u"按下方体检项目检查 SteamCMD 所需的 32 位运行库")
+    return {"ok": compatible, "noMultilib": no_multilib, "detail": detail}
 
 
 def installation_auth(params):
@@ -901,9 +959,9 @@ def lua_token_end(text, index):
     return index
 
 
-def skip_lua_space(text, index):
+def skip_lua_space(text, index, separators=True):
     while index < len(text):
-        if text[index].isspace() or text[index] in ",;":
+        if text[index].isspace() or (separators and text[index] in ",;"):
             index += 1
         elif text.startswith("--", index):
             index = lua_token_end(text, index)
@@ -976,15 +1034,28 @@ def format_lua_value(value):
     return '"%s"' % text
 
 
+def world_override_source(text):
+    """游戏回写的明文持久化文件含 KLEI 版本头；只处理已知明文格式。"""
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    header = re.match(r"^KLEI[ \t]+1[ \t]+", text)
+    if header:
+        text = text[header.end():]
+    return text
+
+
 def parse_level_override(text):
     result = {"override_enabled": True, "preset": None, "overrides": {}, "extra": {}, "hasOverrides": False}
     if not text or not text.strip():
         return result
+    text = world_override_source(text)
     start = skip_lua_space(text, 0)
-    match = re.match(r"return\s*\{", text[start:])
+    match = re.match(r"return\b", text[start:])
     if not match:
         raise ValueError(u"世界设置必须返回 Lua 配置表")
-    opening = start + match.end() - 1
+    opening = skip_lua_space(text, start + match.end(), separators=False)
+    if text[opening:opening + 1] != "{":
+        raise ValueError(u"世界设置必须返回 Lua 配置表")
     end = _match_brace(text, opening)
     if end < 0:
         raise ValueError(u"世界设置配置表未结束")
@@ -1085,7 +1156,7 @@ def validate_world_override(text, filename, compile_lua=False):
         if filename == "leveldataoverride.lua" and not complete_level_definition(data):
             raise ValueError(u"leveldataoverride.lua 必须包含 id、name、desc、location 和 overrides；预设配置应使用 worldgenoverride.lua")
         if compile_lua:
-            validate_lua(text)
+            validate_lua(world_override_source(text))
         return data
     except (ValueError, AgentError) as exc:
         raise AgentError(u"世界配置校验失败：%s" % str(exc), code="parse")
@@ -2422,15 +2493,13 @@ def op_system_info(params, ctx):
         if line.startswith("processor"):
             cores += 1
     version_file = os.path.join(dst_root(), "version.txt")
-    pretty = ""
-    for line in read_text("/etc/os-release").splitlines():
-        if line.startswith("PRETTY_NAME="):
-            pretty = line.split("=", 1)[1].strip().strip('"')
+    distribution = os_release_info()
     return {
         "user": os.environ.get("USER") or (os.environ.get("LOGNAME") or ""),
         "home": home_dir(),
         "host": os.environ.get("HOSTNAME") or platform.node(),
-        "os": pretty or platform.platform(),
+        "os": distribution["name"] or platform.platform(),
+        "distribution": distribution,
         "kernel": platform.release(),
         "arch": platform.machine(),
         "cpuModel": cpu_model,
@@ -2516,12 +2585,15 @@ def environment_download_active():
 
 def op_env_check(params, ctx):
     info = op_system_info(params, ctx)
+    runtime32 = environment_32bit_runtime()
+    compatibility = environment_compatibility(info.get("distribution", {}), runtime32)
     checks = []
 
     def add(key, label, ok, detail, fixable=False, group="system", required=True):
         checks.append({"id": key, "label": label, "ok": bool(ok), "detail": detail, "fixable": fixable, "group": group, "required": required})
 
     add("arch", u"系统架构", info["arch"] == "x86_64", info["os"])
+    add("os.compatibility", u"系统部署兼容性", compatibility["ok"], compatibility["detail"])
     add("cpu", u"处理器", info["cpuCores"] >= 1, u"%d 个逻辑核心 · %s" % (info["cpuCores"], info["cpuModel"]))
     add("screen", u"screen 会话工具", info["tools"]["screen"], u"未安装" if not info["tools"]["screen"] else u"已安装", True, "packages")
     add("downloader", u"下载工具 curl/wget", info["tools"]["curl"] or info["tools"]["wget"],
@@ -2529,10 +2601,8 @@ def op_env_check(params, ctx):
     add("tar", u"tar 解压工具", info["tools"]["tar"], u"未安装" if not info["tools"]["tar"] else u"已安装", True, "packages")
     lua = which("lua5.1") or which("lua")
     add("lua", u"模组配置 Lua 解析器", bool(lua), lua or u"未安装", True, "packages")
-    loader = any(os.path.isfile(path) for path in ("/lib/ld-linux.so.2", "/lib32/ld-linux.so.2", "/lib/i386-linux-gnu/ld-linux.so.2"))
-    add("loader32", u"SteamCMD 32 位运行环境", loader, u"已安装 32 位加载器" if loader else u"缺少 32 位加载器及运行库", True, "packages")
-    library32 = any(os.path.isfile(path) for path in ("/usr/lib32/libstdc++.so.6", "/usr/lib/i386-linux-gnu/libstdc++.so.6", "/lib/i386-linux-gnu/libstdc++.so.6", "/usr/lib/libstdc++.so.6"))
-    add("libstdcpp32", u"SteamCMD 32 位 C++ 运行库", library32, u"已安装" if library32 else u"缺少 32 位 libstdc++", True, "packages")
+    add("loader32", u"SteamCMD 32 位运行环境", runtime32["loader"], u"已安装 32 位加载器" if runtime32["loader"] else u"缺少 32 位加载器及运行库", not compatibility["noMultilib"], "packages")
+    add("libstdcpp32", u"SteamCMD 32 位 C++ 运行库", runtime32["libstdcpp"], u"已安装" if runtime32["libstdcpp"] else u"缺少 32 位 libstdc++", not compatibility["noMultilib"], "packages")
     steam = environment_binary(os.path.join(steamcmd_dir(), "linux32", "steamcmd")) if info["steamcmd"] else {"ok": False, "missing": [], "detail": u"未安装到 ~/steamcmd"}
     add("steamcmd", u"SteamCMD 程序", info["steamcmd"] and steam["ok"], steam["detail"], True, "steamcmd")
     game = environment_binary(environment_game_binary())
@@ -2558,7 +2628,8 @@ def op_env_check(params, ctx):
     ready = all(item["ok"] for item in checks if item["required"])
     missing = [item for item in checks if item["required"] and not item["ok"]]
     need_packages = any(item["group"] == "packages" for item in missing)
-    blockers = [item["detail"] for item in missing if not item["fixable"]]
+    blockers = [item["detail"] for item in missing if not item["fixable"] and not (
+        not compatibility["ok"] and item["id"] in ("loader32", "libstdcpp32"))]
     if need_packages and info["tools"]["packageManager"] not in PACKAGE_SETS:
         blockers.append(u"不支持此系统的包管理器；请使用 Debian／Ubuntu 或受支持的 Linux 发行版")
     return {"ready": ready, "checks": checks, "system": info,
@@ -3259,6 +3330,10 @@ def install_environment(params, ctx, auth):
     if not isinstance(steps, list) or any(step not in ("packages", "lua", "steamcmd", "game") for step in steps):
         raise AgentError(u"请选择有效的安装步骤", code="bad_params")
     manager = package_manager()
+    distribution = os_release_info()
+    compatibility = environment_compatibility(distribution, environment_32bit_runtime())
+    if any(step in steps for step in ("packages", "steamcmd", "game")) and not compatibility["ok"]:
+        raise AgentError(compatibility["detail"], code="unsupported_os")
     def privileged(command, timeout):
         return privileged_run(command, auth, ctx, timeout=timeout)
     if "packages" in steps:
@@ -3286,12 +3361,22 @@ def install_environment(params, ctx, auth):
                 packages = ["lib32gcc1" if package == "lib32gcc-s1" else package for package in packages]
             code, output = privileged(["apt-get", "-o", "DPkg::Lock::Timeout=120", "-o", "Dpkg::Options::=--force-confold", "install", "-y"] + packages, timeout=1800)
         elif manager in ("dnf", "yum"):
-            code, output = privileged([manager, "install", "-y"] + packages + ["libcurl", "libcurl.i686"], timeout=1800)
+            if compatibility["noMultilib"]:
+                packages = [package for package in packages if not package.endswith(".i686")]
+            packages += ["libcurl"] + ([] if compatibility["noMultilib"] else ["libcurl.i686"])
+            code, output = privileged([manager, "install", "-y"] + packages, timeout=1800)
         elif manager == "pacman":
             code, output = privileged(["pacman", "-S", "--noconfirm"] + packages, timeout=1800)
         else:
             code, output = privileged(["zypper", "--non-interactive", "install"] + packages, timeout=1800)
         if code:
+            if manager in ("dnf", "yum"):
+                if re.search(r"\.el10(?:[._-]|\b)", output) and re.search(
+                        r"(?:No match for argument:|Unable to find a match:)[^\n]*(?:glibc|libstdc\+\+|libcurl)\.i686", output, re.I):
+                    hint = environment_compatibility({"id": "rhel", "version": "10"}, {"loader": False, "libstdcpp": False})
+                    raise AgentError(hint["detail"], code="unsupported_os")
+                if re.search(r"No match for argument:\s*screen\b|Unable to find a match:[^\n]*\bscreen\b", output, re.I):
+                    raise AgentError(u"系统软件源中找不到 screen。EL 系列系统通常需要先启用与系统版本匹配的 Fedora EPEL 软件源，再重新部署。原始错误：%s" % output[-500:], code="install")
             raise AgentError(u"依赖安装失败：%s" % output[-800:], code="install")
     if "lua" in steps:
         commands = {
@@ -3668,7 +3753,7 @@ def op_cluster_config_set(params, ctx):
         ensure_cluster_files(name)
         for shard, raw in (params.get("rawWorld") or {}).items():
             if shard in SHARDS and raw is not None:
-                validate_lua(raw)
+                validate_lua(world_override_source(raw))
                 parse_level_override(raw)
                 current = world_settings_path(name, shard)
                 if os.path.basename(current) == "leveldataoverride.lua" and complete_level_definition(parse_level_override(read_text(current))):
@@ -3909,7 +3994,10 @@ def op_cluster_world_get(params, ctx):
     result = {}
     for shard in param_shards(params, name):
         path = world_settings_path(name, shard)
-        data = parse_level_override(read_text(path))
+        try:
+            data = parse_level_override(read_text(path))
+        except ValueError as exc:
+            raise AgentError(u"%s %s 无法读取：%s" % (SCREEN_LABEL[shard], os.path.basename(path), str(exc)), code="parse")
         cleaned = {}
         for key, value in data["overrides"].items():
             cleaned[key] = value if not isinstance(value, dict) else value
@@ -4931,7 +5019,7 @@ def prepare_imported_settings(base, shards, label, ctx):
                     validate_lua(raw)
                     parse_mod_entries(raw.decode("latin1"))
                 else:
-                    validate_lua(strict_config_text(config))
+                    validate_lua(world_override_source(strict_config_text(config)))
         if not os.path.exists(os.path.join(world, "modoverrides.lua")):
             write_atomic(os.path.join(world, "modoverrides.lua"), "return {}\n")
             warnings.append(u"包内未包含 %s/modoverrides.lua，启动前请检查原存档是否使用模组" % shard)
@@ -5207,7 +5295,9 @@ def op_backups_restore(params, ctx):
             for shard in summary["shards"]:
                 for config in ("leveldataoverride.lua", "worldgenoverride.lua", "modoverrides.lua"):
                     path = os.path.join(restored, shard, config)
-                    if os.path.isfile(path): validate_lua(read_text(path))
+                    if os.path.isfile(path):
+                        raw = read_text(path)
+                        validate_lua(raw if config == "modoverrides.lua" else world_override_source(raw))
         # 完整校验并提取成功后再关闭目标房间，损坏上传包不会中断游戏。
         for shard in SHARDS:
             if is_running(name, shard):
