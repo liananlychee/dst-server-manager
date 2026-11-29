@@ -28,6 +28,7 @@ import zipfile
 import zlib
 import os
 import platform
+import pwd
 import re
 import shlex
 import shutil
@@ -51,7 +52,7 @@ from contextlib import contextmanager
 
 CONFIG_WRITE_LOCK = threading.RLock()
 
-AGENT_VERSION = "0.1.20"
+AGENT_VERSION = "0.1.22"
 PREFIX = "DST_"
 SHARDS = ("Master", "Caves")
 SCREEN_LABEL = {"Master": u"地面", "Caves": u"洞穴"}
@@ -1535,11 +1536,12 @@ def installed_mods():
 # screen / 进程
 # --------------------------------------------------------------------------
 def screen_sessions():
-    code, output = run(["screen", "-ls"], timeout=15)
+    code, output = run(["screen", "-ls"], timeout=15, env=dict(os.environ, LC_ALL="C"))
     sessions = []
     for line in output.splitlines():
         line = line.strip()
-        match = re.match(r"^(\d+)\.(\S.*?)\s*\((Detached|Attached|Dead \?\?\?|Multiple)", line)
+        # screen 4.9 会在名称与状态之间输出创建时间，不能将其并入名称。
+        match = re.match(r"^(\d+)\.(.+?)\s+(?:\(\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\s+\d{1,2}:\d{2}:\d{2}\)\s+)?\((Detached|Attached|Dead \?\?\?|Multiple)\)\s*$", line)
         if match:
             sessions.append({"pid": int(match.group(1)), "name": match.group(2).strip(),
                              "state": match.group(3)})
@@ -1557,26 +1559,48 @@ def session_exists(name, shard, sessions=None):
     return any(item["name"] == target for item in sessions)
 
 
-def shard_processes():
-    """扫描 /proc，返回 [{pid, conf_dir, shard, uptime}]。"""
+def shard_processes(proc_root="/proc"):
+    """只识别当前运行账号、存档目录中的游戏本体，排除 screen 等外层进程。"""
     result = []
-    if not os.path.isdir("/proc"):
+    if not os.path.isdir(proc_root):
         return result
     try:
-        boot = float(read_text("/proc/uptime").split()[0])
+        boot = float(read_text(os.path.join(proc_root, "uptime")).split()[0])
     except (ValueError, IndexError):
         boot = 0
     tick = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
-    for entry in os.listdir("/proc"):
+    for entry in os.listdir(proc_root):
         if not entry.isdigit():
             continue
-        cmdline = read_text("/proc/%s/cmdline" % entry).replace("\x00", " ")
-        if "dontstarve_dedicated_server" not in cmdline:
+        base = os.path.join(proc_root, entry)
+        argv = read_text(os.path.join(base, "cmdline")).rstrip("\x00").split("\x00")
+        if not argv or not re.fullmatch(r"dontstarve_dedicated_server(?:_nullrenderer)?(?:_x64)?", os.path.basename(argv[0])):
             continue
-        conf = re.search(r"-conf_dir\s+(\S+)", cmdline)
-        shard = re.search(r"-shard\s+(\S+)", cmdline)
+        uid = re.search(r"^Uid:\s+\d+\s+(\d+)", read_text(os.path.join(base, "status")), re.MULTILINE)
+        if not uid or int(uid.group(1)) != os.geteuid():
+            continue
+        def option(key, default=None):
+            try:
+                return argv[argv.index(key) + 1]
+            except (ValueError, IndexError):
+                return default
+        conf, shard = option("-conf_dir"), option("-shard")
+        if not conf or shard not in SHARDS or option("-cluster", "Cluster_1") != "Cluster_1":
+            continue
+        storage = option("-persistent_storage_root")
+        if not storage:
+            environment = read_text(os.path.join(base, "environ")).split("\x00")
+            process_home = next((item[5:] for item in environment if item.startswith("HOME=")), None)
+            if not process_home:
+                try:
+                    process_home = pwd.getpwuid(int(uid.group(1))).pw_dir
+                except KeyError:
+                    continue
+            storage = os.path.join(process_home, ".klei")
+        if not os.path.isabs(storage) or os.path.realpath(storage) != os.path.realpath(klei_dir()):
+            continue
         started = 0
-        stat = read_text("/proc/%s/stat" % entry)
+        stat = read_text(os.path.join(base, "stat"))
         parts = stat.rsplit(")", 1)
         if len(parts) == 2:
             fields = parts[1].split()
@@ -1587,8 +1611,8 @@ def shard_processes():
                     started = 0
         result.append({
             "pid": int(entry),
-            "conf": conf.group(1) if conf else None,
-            "shard": shard.group(1) if shard else None,
+            "conf": conf,
+            "shard": shard,
             "uptime": int(max(started, 0)),
         })
     return result
@@ -2307,14 +2331,27 @@ def stop_shard(name, shard, ctx, save=True, announce=None, wait=30):
     if not proc and not session_exists(name, shard):
         ctx.log(u"%s 未在运行" % session)
         return {"shard": shard, "stopped": True, "wasRunning": False}
+    def failed(message, output=""):
+        detail = str(output or "").strip()[-700:]
+        message = u"%s：%s%s" % (session, message, (u"；" + detail) if detail else "")
+        ctx.log(message)
+        return {"shard": shard, "stopped": False, "wasRunning": True, "state": "fail", "message": message}
+    if proc and not session_exists(name, shard):
+        return failed(u"找不到当前运行账号的 screen 控制会话，未强制结束游戏；请核对游戏运行账号和启动方式")
     ctx.step(u"关闭 %s" % session)
     if announce:
-        stuff(name, shard, "c_announce(%s)" % lua_string(announce))
+        code, output = stuff(name, shard, "c_announce(%s)" % lua_string(announce))
+        if code:
+            return failed(u"无法发送关服预告，请检查当前账号的 screen 会话", output)
         time.sleep(4)
     if save:
-        stuff(name, shard, "c_save()")
+        code, output = stuff(name, shard, "c_save()")
+        if code:
+            return failed(u"无法发送保存指令，已取消关服", output)
         time.sleep(3)
-    stuff(name, shard, "c_shutdown(true)")
+    code, output = stuff(name, shard, "c_shutdown(true)")
+    if code:
+        return failed(u"无法发送安全关闭指令，未强制结束游戏", output)
     deadline = time.time() + wait
     while time.time() < deadline:
         if not is_running(name, shard) and not session_exists(name, shard):
@@ -2323,14 +2360,19 @@ def stop_shard(name, shard, ctx, save=True, announce=None, wait=30):
     proc = shard_process(name, shard)
     if proc:
         ctx.log(u"进程未响应，强制结束 PID %s" % proc["pid"])
-        run(["kill", "-9", str(proc["pid"])], timeout=10)
+        code, output = run(["kill", "-9", str(proc["pid"])], timeout=10)
+        if code:
+            return failed(u"无法结束游戏进程，请检查运行账号及权限", output)
         time.sleep(1)
     if session_exists(name, shard):
-        quit_session(name, shard)
-    stopped = not is_running(name, shard)
+        code, output = quit_session(name, shard)
+        if code:
+            return failed(u"无法关闭 screen 会话", output)
     invalidate_sessions()
+    stopped = not is_running(name, shard) and not session_exists(name, shard)
     ctx.log(u"%s 已%s" % (session, u"关闭" if stopped else u"关闭失败"))
-    return {"shard": shard, "stopped": stopped, "wasRunning": True}
+    return {"shard": shard, "stopped": stopped, "wasRunning": True,
+            "message": u"%s：%s" % (session, u"已关闭" if stopped else u"游戏或控制会话仍在运行，请检查日志")}
 
 
 def start_shard(name, shard, ctx, wait=90):
@@ -4603,11 +4645,14 @@ def op_server_stop(params, ctx):
         room_progress(params, ctx, "stopping", u"正在保存并关闭 %s" % SCREEN_LABEL[shard], shard)
         results.append(stop_shard(name, shard, ctx, save=params.get("save", True),
                                   announce=announce if params.get("save", True) else None))
+        room_progress(params, ctx, "world-result", results[-1].get("message", u"世界已关闭"), shard)
     if params.get("stopAutomation"):
         for session in screen_sessions():
             if session["name"].startswith("Automation"):
                 run(["screen", "-X", "-S", session["name"], "quit"], timeout=15)
                 ctx.log(u"已关闭自动化进程 %s" % session["name"])
+    room_progress(params, ctx, "failed" if any(item.get("stopped") is False for item in results) else "ready",
+                  u"部分世界未能关闭，请查看具体原因" if any(item.get("stopped") is False for item in results) else u"关闭流程完成")
     return {"name": name, "results": results, "status": cluster_info(name)}
 
 
