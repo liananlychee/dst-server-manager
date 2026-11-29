@@ -6,18 +6,20 @@
 
 ## 下载
 
-当前 Windows / macOS 版本：**v0.1.3（20261129）**，包含服务端管理脚本 **0.1.20**。[查看更新记录](CHANGELOG.md)
+当前 macOS 版本：**v0.1.4（20261129）**；Windows 版本：**v0.1.3（20261129）**。两者均包含服务端管理脚本 **0.1.20**。[查看更新记录](CHANGELOG.md)
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.3/DST-Server-Manager-macOS-universal-20261129.dmg) | 挂载后，将应用拖入 Applications |
+| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.4/DST-Server-Manager-macOS-universal-20261129.dmg) | 挂载后，将应用拖入 Applications |
 | Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.3/DST-Server-Manager-Windows-x64-20261129.exe) | 运行安装程序，可选择安装位置 |
 | Linux · x86_64 便携版（v0.1.2） | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-x86_64.AppImage) | 上一版本，尚未包含 v0.1.3 修复 |
 | Ubuntu / Debian · amd64（v0.1.2） | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.2/DST-Server-Manager-0.1.2-Linux-amd64.deb) | 上一版本，使用软件安装器安装 |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
-macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均做启动验证，其中 Intel 架构通过 Rosetta 验证；Windows v0.1.3 做安装包完整性与内容校验，尚未做本版 Windows 实机安装。此前 v0.1.2 已由用户完成 Windows 实机安装和启动验证。
+macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均做启动验证，其中 Intel 架构通过 Rosetta 验证；本次局域网修复已在 Mac 原生界面完成实际 SSH 连接验证。Windows v0.1.3 已由用户完成实机安装和连接验证，并已做安装包完整性与内容校验。
+
+macOS 连接局域网服务器或虚拟机时，按系统提示允许「本地网络」访问。若终端 SSH 正常、面板却提示主机不可达，请检查「系统设置 → 隐私与安全性 → 本地网络」中本应用的授权，再重新连接。更新后系统也可能要求授权应用读取钥匙串中的已保存凭据；在系统弹窗中完成授权，若要求密码则输入 Mac 登录密码，无需修改虚拟机密码。v0.1.4 修复了程序标识与其他 Electron 应用共用 UUID 的问题，补充权限用途说明，连接失败原因会保留在日志中。
 
 Linux 两种包已完成归档完整性、x86_64 架构、应用源码和资源一致性校验，尚未完成 Linux 桌面启动验证。需要图形桌面；无桌面的游戏服务器继续由桌面客户端通过 SSH 管理。
 
@@ -93,7 +95,7 @@ pnpm run build:linux
 agent/       Linux 端 Python 管理脚本与固定 root 入口
 electron/    主进程、SSH、文件传输和本机存储
 src/         界面、主题和应用图标
-build/       各平台应用图标
+build/       各平台应用图标与 macOS 打包标识钩子
 scripts/     发行包构建脚本
 tests/       Python 与 Node 回归测试
 docs/        使用说明

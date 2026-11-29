@@ -9,6 +9,7 @@ asarUnpack:
   - agent/**/*
 # ssh2 的可选原生加速模块不支持交叉编译，运行时会自动回退到纯 JS 实现
 npmRebuild: false
+afterPack: build/macos-identity.cjs
 files:
   - electron/**/*
   - src/**/*
@@ -46,6 +47,8 @@ mac:
   category: public.app-category.utilities
   identity: "-"
   notarize: false
+  extendInfo:
+    NSLocalNetworkUsageDescription: 通过 SSH 连接你指定的局域网 Linux 服务器或虚拟机，管理饥荒服务端、配置与存档。
   artifactName: Linux_DST服务管理-${version}-${arch}.${ext}
 dmg:
   title: Linux_DST服务管理 ${version}

@@ -37,20 +37,22 @@ export function connectSsh(config, { onLog } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      reject(new Error(translateError(error)));
+      reject(Object.assign(new Error(translateError(error)), { code: error.code }));
     });
     onLog?.(`正在连接 ${options.username}@${options.host}:${options.port} ...`);
     conn.connect(options);
   });
 }
 
-function translateError(error) {
+export function translateError(error, platform = process.platform) {
   const message = String(error?.message || error);
   if (/All configured authentication methods failed/i.test(message)) return "认证失败：用户名或密码/密钥不正确";
   if (/ECONNREFUSED/i.test(message)) return "连接被拒绝：请检查 IP 与端口，以及服务器是否开放 SSH";
   if (/ETIMEDOUT|Timed out/i.test(message)) return "连接超时：请检查 IP、端口与防火墙/安全组";
   if (/ENOTFOUND|getaddrinfo/i.test(message)) return "无法解析主机名";
-  if (/EHOSTUNREACH/i.test(message)) return "主机不可达";
+  if (/EHOSTUNREACH/i.test(message)) return platform === "darwin"
+    ? "主机不可达：请检查 IP 和网络；若终端 SSH 可连接，请在「系统设置 → 隐私与安全性 → 本地网络」允许 Linux_DST服务管理，然后重新连接"
+    : "主机不可达：请检查 IP、网络连接与防火墙";
   if (/HANDLER|KEY_EXCHANGE|no matching/i.test(message)) return `SSH 协商失败：${message}`;
   return message;
 }

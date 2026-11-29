@@ -66,6 +66,7 @@ export class ServerSession {
       return this.status();
     } catch (error) {
       if (this.record.runAsRoot && error.code === "bootstrap_privilege") error.code="root_runtime_privilege";
+      this.log(`连接失败：${error.message}`);
       this.bootstrapAuth = null;
       this.rootAuth = null;
       this.state = "error";
