@@ -26,7 +26,7 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: Linux_DST服务管理-${version}-${arch}.${ext}
+  artifactName: DST-Server-Manager-Windows-${arch}-v${version}.${ext}
 nsis:
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
@@ -35,9 +35,9 @@ nsis:
   perMachine: false
   createDesktopShortcut: true
   shortcutName: Linux_DST服务管理
-  artifactName: Linux_DST服务管理-安装程序-${version}.${ext}
+  artifactName: DST-Server-Manager-Windows-x64-v${version}.${ext}
 portable:
-  artifactName: Linux_DST服务管理-便携版-${version}.${ext}
+  artifactName: DST-Server-Manager-Windows-x64-portable-v${version}.${ext}
 mac:
   icon: build/icon.icns
   target:
@@ -49,7 +49,7 @@ mac:
   notarize: false
   extendInfo:
     NSLocalNetworkUsageDescription: 通过 SSH 连接你指定的局域网 Linux 服务器或虚拟机，管理饥荒服务端、配置与存档。
-  artifactName: Linux_DST服务管理-${version}-${arch}.${ext}
+  artifactName: DST-Server-Manager-macOS-${arch}-v${version}.${ext}
 dmg:
   title: Linux_DST服务管理 ${version}
   icon: build/icon.icns
@@ -78,7 +78,7 @@ linux:
       arch:
         - x64
   category: Utility
-  artifactName: DST-Server-Manager-${version}-Linux-${arch}.${ext}
+  artifactName: DST-Server-Manager-Linux-${arch}-v${version}.${ext}
 appImage:
   executableArgs: []
 deb:

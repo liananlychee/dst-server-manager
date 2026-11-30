@@ -30,7 +30,7 @@ try {
   fs.mkdirSync(output, { recursive: true });
   for (const extension of ["AppImage", "deb"]) {
     const packageArch = extension === "deb" ? (arch === "x64" ? "amd64" : "arm64") : (arch === "x64" ? "x86_64" : "arm_aarch64");
-    const name = `DST-Server-Manager-${version}-Linux-${packageArch}.${extension}`;
+    const name = `DST-Server-Manager-Linux-${packageArch}-v${version}.${extension}`;
     const destination = path.join(output, name);
     fs.copyFileSync(path.join(stage, "dist", name), destination);
     if (extension === "AppImage") fs.chmodSync(destination, 0o755);

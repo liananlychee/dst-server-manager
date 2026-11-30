@@ -7,8 +7,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const releaseDate = process.env.RELEASE_DATE || "";
-if (releaseDate && !/^\d{8}$/.test(releaseDate)) throw new Error("RELEASE_DATE 必须是 YYYYMMDD 格式");
 const temporaryRoot = process.platform === "darwin" ? "/tmp" : os.tmpdir();
 const stage = fs.mkdtempSync(path.join(temporaryRoot, "dst-win-"));
 const output = path.resolve(process.env.OUTPUT_DIR || path.join(project, "dist"));
@@ -29,12 +27,11 @@ try {
     });
   }
   run(process.execPath, [path.join(stage, "node_modules", "electron-builder", "cli.js"), "--win", ...(installerOnly ? ["nsis"] : []), "--x64", "--config", "electron-builder.yml", "--publish", "never"]);
-  const names = [`Linux_DST服务管理-安装程序-${version}.exe`, ...(!installerOnly ? [`Linux_DST服务管理-便携版-${version}.exe`] : [])];
+  const names = [`DST-Server-Manager-Windows-x64-v${version}.exe`, ...(!installerOnly ? [`DST-Server-Manager-Windows-x64-portable-v${version}.exe`] : [])];
   fs.mkdirSync(output, { recursive: true });
   for (const name of names) {
-    const outputName = releaseDate ? `DST-Server-Manager-Windows-x64${name.includes("便携版") ? "-portable" : ""}-${releaseDate}.exe` : name;
-    fs.copyFileSync(path.join(stage, "dist", name), path.join(output, outputName));
-    console.log(`已输出：${path.join(output, outputName)}`);
+    fs.copyFileSync(path.join(stage, "dist", name), path.join(output, name));
+    console.log(`已输出：${path.join(output, name)}`);
   }
 } finally {
   fs.rmSync(stage, { recursive: true, force: true });
