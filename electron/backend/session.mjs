@@ -6,8 +6,9 @@ import { openRootFiles } from "./root-files.mjs";
 
 /** 一台远程服务器的会话：SSH 连接 + agent RPC + 事件转发。 */
 export class ServerSession {
-  constructor({ record, onEvent, bootstrapAuth, rootAuth }) {
+  constructor({ record, onEvent, bootstrapAuth, rootAuth, connect = connectSsh }) {
     this.record = record;
+    this.connectTransport = connect;
     this.onEvent = onEvent || (() => {});
     this.conn = null;
     this.rpc = null;
@@ -41,7 +42,7 @@ export class ServerSession {
     this.state = "connecting";
     this.onEvent({ type: "session.state", state: this.state });
     try {
-      this.conn = await connectSsh(this.record, { onLog: (text) => this.log(text) });
+      this.conn = await this.connectTransport(this.record, { onLog: (text) => this.log(text) });
       this.log("SSH 已连接");
       this.conn.on("close", () => {
         this.state = "closed";

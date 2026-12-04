@@ -1,14 +1,39 @@
+import { createHash } from "node:crypto";
 import ssh2 from "ssh2";
 
 const { Client } = ssh2;
 
-export function connectSsh(config, { onLog } = {}) {
+export async function connectVerifiedSsh(config, { store, confirmHost, connect = connectSsh, onLog }) {
+  const host = String(config.host).trim().toLowerCase();
+  const port = Number(config.port) || 22;
+  const endpoint = JSON.stringify([host, port]);
+  const previous = store.hostKey(endpoint);
+  try {
+    return await connect(config, { onLog, fingerprint: previous });
+  } catch (error) {
+    if (error.code !== "ssh_host_key") throw error;
+    if (!await confirmHost({ host, port, previous, fingerprint: error.fingerprint })) {
+      throw new Error("已取消连接，服务器指纹未获确认");
+    }
+    store.trustHost(endpoint, previous, error.fingerprint);
+    return connect(config, { onLog, fingerprint: error.fingerprint });
+  }
+}
+
+export function connectSsh(config, { onLog, fingerprint } = {}) {
   return new Promise((resolve, reject) => {
     const conn = new Client();
+    let rejectedKey;
     const options = {
       host: config.host,
       port: Number(config.port) || 22,
       username: config.username,
+      hostVerifier(key) {
+        const actual = "SHA256:" + createHash("sha256").update(key).digest("base64").replace(/=+$/, "");
+        if (actual === fingerprint) return true;
+        rejectedKey = actual;
+        return false;
+      },
       readyTimeout: 25000,
       keepaliveInterval: 15000,
       keepaliveCountMax: 3,
@@ -37,7 +62,11 @@ export function connectSsh(config, { onLog } = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      reject(Object.assign(new Error(translateError(error)), { code: error.code }));
+      if (rejectedKey) {
+        reject(Object.assign(new Error("SSH 服务器指纹尚未确认"), { code: "ssh_host_key", fingerprint: rejectedKey }));
+      } else {
+        reject(Object.assign(new Error(translateError(error)), { code: error.code }));
+      }
     });
     onLog?.(`正在连接 ${options.username}@${options.host}:${options.port} ...`);
     conn.connect(options);
@@ -63,7 +92,10 @@ export function execCommand(conn, command, { onOutput, timeout = 60000, cwd } = 
       if (error) return reject(error);
       let stdout = "";
       let stderr = "";
-      const timer = timeout ? setTimeout(() => stream.close(), timeout) : null;
+      const timer = timeout ? setTimeout(() => {
+        reject(Object.assign(new Error("SSH 命令执行超时"), { code: "ETIMEDOUT" }));
+        stream.close();
+      }, timeout) : null;
       stream.on("data", (chunk) => {
         const text = chunk.toString();
         stdout += text;
@@ -76,7 +108,8 @@ export function execCommand(conn, command, { onOutput, timeout = 60000, cwd } = 
       });
       stream.on("close", (code) => {
         if (timer) clearTimeout(timer);
-        resolve({ code: code ?? 0, stdout, stderr });
+        if (!Number.isInteger(code)) reject(new Error("SSH 通道已关闭，未收到命令退出状态"));
+        else resolve({ code, stdout, stderr });
       });
       stream.on("error", (streamError) => {
         if (timer) clearTimeout(timer);

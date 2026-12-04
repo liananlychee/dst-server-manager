@@ -26,7 +26,7 @@ export default {
 
     function syncPlayerActions() {
       root.querySelectorAll('[data-player-act]').forEach(node => {
-        node.disabled = moderating || (node.dataset.playerAct === "admin" && node.dataset.admin === "true");
+        node.disabled = moderating;
       });
     }
 
@@ -146,23 +146,31 @@ export default {
           node.innerHTML = `<div class="empty">${icon("users")}<div class="empty-title">当前没有玩家在线</div></div>`;
           return;
         }
-        node.innerHTML = data.players.map((player) => `
+        node.innerHTML = data.players.map((player) => {
+          const configuredAdmin = player.adminConfigured ?? Boolean(player.admin);
+          const adminPending = configuredAdmin !== Boolean(player.admin);
+          const adminLabel = configuredAdmin ? "取消管理员" : "设为管理员";
+          const adminStatus = adminPending
+            ? configuredAdmin ? "待设为管理员 · 重启后生效" : "待取消管理员 · 重启后生效"
+            : player.admin ? "管理员" : "普通玩家";
+          return `
           <div class="player-row online-player" data-online-player="${esc(player.klei)}">
             <div class="online-player-head">
               <div class="avatar">${esc(Array.from(player.name || "?")[0].toUpperCase())}</div>
               <div class="grow">
                 <div class="online-player-name">${esc(player.name)}</div>
                 <div class="hint online-player-meta">${esc(characterName(player.prefab))} · ${esc(player.shard === "Master" ? "地面" : player.shard === "Caves" ? "洞穴" : player.state === "migrating" ? "切换世界中" : "选角或连接中")}
-                  ${player.admin ? '<span class="badge amber">管理员</span>' : '<span class="hint">普通玩家</span>'}</div>
+                  <span class="${configuredAdmin || player.admin ? "badge amber" : "hint"}">${adminStatus}</span></div>
               </div>
             <div class="row-actions">
-              <button class="btn icon sm ghost" data-player-act="admin" data-admin="${Boolean(player.admin)}" data-klei="${esc(player.klei)}" data-name="${esc(player.name)}" title="${player.admin ? "已是管理员" : "设为管理员"}" ${player.admin || moderating ? "disabled" : ""}>${icon("shield")}</button>
+              <button class="btn icon sm ghost" data-player-act="admin" data-admin="${configuredAdmin}" data-klei="${esc(player.klei)}" data-name="${esc(player.name)}" title="${adminLabel}" aria-label="${esc(player.name)} ${adminLabel}" aria-pressed="${configuredAdmin}" ${moderating ? "disabled" : ""}>${icon("shield")}</button>
               <button class="btn icon sm ghost" data-player-act="kick" data-klei="${esc(player.klei)}" data-name="${esc(player.name)}" title="踢出房间并确认玩家离线" ${moderating ? "disabled" : ""}>${icon("x")}</button>
               <button class="btn icon sm danger" data-player-act="ban" data-klei="${esc(player.klei)}" data-name="${esc(player.name)}" title="立即封禁并踢出房间" ${moderating ? "disabled" : ""}>${icon("lock")}</button>
             </div>
             </div>
             <dl class="online-player-ids"><dt>Klei ID</dt><dd>${esc(player.klei)}</dd><dt>Steam ID</dt><dd>${esc(player.steam || "—")}</dd></dl>
-          </div>`).join("");
+          </div>`;
+        }).join("");
       } catch (error) {
         if (destroyed || !node.isConnected) return;
         delete node.dataset.signature;
@@ -271,8 +279,12 @@ export default {
         node.setAttribute("aria-busy", "true");
         try {
           if (action === "admin") {
-            await ctx.runOp("设置管理员", () => ctx.call("players.setList", { name, kind: "adminlist", klei, enabled: true }));
-            if (!destroyed && ctx.state.session?.id === sessionId) toast(`已将 ${node.dataset.name} 设为管理员（重启后生效）`, "ok");
+            const enabled = node.dataset.admin !== "true";
+            const result = await ctx.runOp(enabled ? "设置管理员" : "取消管理员", () => ctx.call("players.setList", { name, kind: "adminlist", klei, enabled }));
+            if (!destroyed && ctx.state.session?.id === sessionId) {
+              const message = enabled ? `已将 ${node.dataset.name} 设为管理员` : `已取消 ${node.dataset.name} 的管理员权限`;
+              toast(`${message}，${result.restartRequired ? "重启房间后生效" : "下次启动房间时生效"}`, "ok");
+            }
           } else {
             const result = await ctx.runOp(action === "kick" ? "踢出玩家" : "封禁玩家", () => ctx.call("players.moderate", { name, klei, action }));
             if (!destroyed && ctx.state.session?.id === sessionId) toast(result.message, result.status === "done" ? "ok" : "warn");

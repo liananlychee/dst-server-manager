@@ -56,6 +56,26 @@ class TestOnlinePlayers(AgentTestCase):
         self.assertTrue(data["running"])
         self.assertEqual(data["count"], 2)
 
+    def test_revoke_admin_updates_saved_state_while_live_snapshot_is_cached(self):
+        path = os.path.join(agent.cluster_dir("1"), "adminlist.txt")
+        agent.write_atomic(path, "KU_ground\n")
+        agent.write_atomic(os.path.join(agent.shard_dir("1", "Master"), "adminlist.txt"), "KU_ground\n")
+        with mock.patch.object(agent, "shard_process", side_effect=lambda n, s: self.states[s]), \
+                mock.patch.object(agent, "stuff", side_effect=self.respond) as stuff, \
+                mock.patch.object(agent, "is_running", return_value=True):
+            before = agent.op_players_list({"name": "1"}, self.ctx())
+            self.assertTrue(before["players"][0]["adminConfigured"])
+            result = agent.op_players_setList({"name": "1", "kind": "adminlist", "klei": "KU_ground", "enabled": False}, self.ctx())
+            after = agent.op_players_list({"name": "1"}, self.ctx())
+            self.assertEqual(stuff.call_count, 2)
+        self.assertTrue(result["restartRequired"])
+        self.assertEqual(result["lists"]["adminlist"], [])
+        self.assertEqual(agent.read_text(path), "")
+        self.assertTrue(after["players"][0]["admin"])
+        self.assertFalse(after["players"][0]["adminConfigured"])
+        self.assertTrue(before["players"][0]["adminConfigured"])
+        self.assertEqual(agent.read_player_lists("1")["adminlist"], [])
+
     def test_stopped_room_is_zero_without_query_or_old_log_scan(self):
         agent.write_atomic(agent.log_path("1", "Master"), "Client authenticated: (KU_old) old\n" + "a" * 200000)
         with mock.patch.object(agent, "stuff") as stuff:

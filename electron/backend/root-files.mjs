@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { rootCommand } from "./root-runtime.mjs";
+import path from "node:path";
+import { quote, rootCommand } from "./root-runtime.mjs";
 
 /** root 存档通过独立 SSH 流传输，取消只关闭该流，不断开管理会话。 */
 export function openRootFiles(conn) {
@@ -11,7 +12,13 @@ export function openRootFiles(conn) {
     if(active)return callback(Error("已有传输正在进行"));
     const job={stream:null,file:null,done:false};active=job;
     const finish=error=>{if(job.done)return;job.done=true;if(active===job)active=null;callback(error);};
-    conn.exec(rootCommand(operation,remote),(error,stream)=>{
+    let command = rootCommand(operation, remote);
+    if (operation === "read" && options?.legacyBackup) {
+      const filename = path.posix.basename(remote);
+      const read = 'exec python3 -I "$HOME/.dst-panel/dst_agent.py" read-legacy-backup ' + quote(filename);
+      command = rootCommand("shell", Buffer.from(read).toString("base64"));
+    }
+    conn.exec(command,(error,stream)=>{
       if(error)return finish(error);
       job.stream=stream;
       if(ended){stream.close();return finish(Error("已取消文件传输"));}

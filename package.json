@@ -2,7 +2,7 @@
   "name": "dst-server-panel",
   "productName": "Linux_DST服务管理",
   "desktopName": "dst-server-panel.desktop",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "饥荒联机版 Linux 专用服务器傻瓜式管理客户端",
   "main": "electron/main.mjs",
   "author": "梨安",

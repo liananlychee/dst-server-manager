@@ -17,7 +17,7 @@ function formHtml(record = {}) {
         ${fieldHtml("认证方式", selectHtml("authType", AUTH, record.authType || "password"))}
       </div>
       <div data-auth="password">
-        ${fieldHtml("登录密码", inputHtml("password", "", { type: "password", placeholder: record.hasPassword ? "已保存，留空则不修改" : "" }), "密码会用系统密钥加密后保存在本机，不会上传")}
+        ${fieldHtml("登录密码", inputHtml("password", "", { type: "password", placeholder: record.hasPassword ? "已保存，留空则不修改" : "" }), "使用系统钥匙串加密保存。钥匙串不可用时，密码只在本次打开面板期间有效，不会上传")}
       </div>
       <div data-auth="key" hidden>
         ${fieldHtml("私钥内容", textareaHtml("privateKey", "", { rows: 5, placeholder: record.hasPrivateKey ? "已保存私钥，留空则不修改" : "-----BEGIN OPENSSH PRIVATE KEY-----" }), "粘贴 id_rsa / id_ed25519 的完整内容")}
@@ -80,6 +80,7 @@ function openEditor(ctx, record, { onSaved, onConnect, onClose }) {
       for (const key of ["password", "passphrase", "privateKey"]) if (!payload[key]) delete payload[key];
       saved = await ctx.invoke("connections.save", payload);
       current = saved;
+      if (saved.temporaryCredentials) toast("系统钥匙串不可用，凭据仅在本次打开面板期间有效", "warn", 6500);
       stage = "refresh";
       await onSaved?.(saved);
       if (closed) return;

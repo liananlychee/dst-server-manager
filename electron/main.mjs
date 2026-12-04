@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { startStaticServer } from "./backend/static-server.mjs";
 import { createStore } from "./backend/store.mjs";
 import { createWorldProfiles } from "./backend/world-profiles.mjs";
+import { connectVerifiedSsh } from "./backend/ssh.mjs";
 import { ServerSession } from "./backend/session.mjs";
 import { createWorkshopLookup } from "./backend/workshop.mjs";
 import { createSaveTransfers } from "./backend/save-transfers.mjs";
@@ -29,22 +30,39 @@ let store = null;
 let worldProfiles = null;
 let workshop = null;
 let saveTransfers = null;
-
 function send(data) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("dst:event", data);
 }
 
+function encryptionAvailable() {
+  return safeStorage.isEncryptionAvailable() &&
+    (process.platform !== "linux" || safeStorage.getSelectedStorageBackend() !== "basic_text");
+}
+
+async function confirmHost({ host, port, previous, fingerprint }) {
+  const result = await dialog.showMessageBox(mainWindow, {
+    type: previous ? "warning" : "question",
+    title: previous ? "SSH 服务器指纹已改变" : "首次连接 SSH 服务器",
+    message: "请核对 " + host + ":" + port + " 的服务器指纹",
+    detail: (previous ? "上次指纹  " + previous + "\n" : "") + "本次指纹  " + fingerprint +
+      "\n可在服务器控制台与 SSH 主机公钥的 SHA256 指纹核对。",
+    buttons: ["取消", previous ? "信任新指纹并连接" : "信任并连接"],
+    defaultId: 0, cancelId: 0, noLink: true,
+  });
+  return result.response === 1;
+}
+
 function encryptText(value) {
-  if (!safeStorage.isEncryptionAvailable()) return null;
+  if (!encryptionAvailable()) return null;
   return safeStorage.encryptString(String(value)).toString("base64");
 }
 
 function decryptText(value) {
-  if (!safeStorage.isEncryptionAvailable()) return value;
+  if (!encryptionAvailable()) throw new Error("系统钥匙串暂不可用，请解锁后重试，或重新填写本次连接的凭据");
   try {
     return safeStorage.decryptString(Buffer.from(value, "base64"));
   } catch {
-    return "";
+    throw new Error("无法解密已保存的凭据，请编辑服务器并重新填写");
   }
 }
 
@@ -133,7 +151,9 @@ function registerIpc() {
           const record = payload?.id ? store.decryptRecord(store.get(payload.id)) : payload?.record;
           if (!record) throw new Error("找不到该服务器档案");
           if (session) await session.close();
-          session = new ServerSession({ record, onEvent: send, bootstrapAuth:payload?.bootstrapAuth, rootAuth:payload?.rootAuth });
+          session = new ServerSession({ record, onEvent: send,
+            connect: (config, options) => connectVerifiedSsh(config, { ...options, store, confirmHost }),
+            bootstrapAuth:payload?.bootstrapAuth, rootAuth:payload?.rootAuth });
           try {
             const status = await session.connect();
             return { ok: true, data: status };
@@ -212,8 +232,15 @@ app.whenReady().then(async () => {
   const userData = app.getPath("userData");
   store = createStore({
     file: path.join(userData, "connections.json"),
-    encrypt: (value) => encryptText(value) || value,
+    encrypt: encryptText,
     decrypt: decryptText,
+    // Older releases labelled their plaintext fallback as encrypted. Chromium uses
+    // versioned ciphertext, or the Windows DPAPI header on older installations.
+    legacyPlaintext(value) {
+      const bytes = Buffer.from(value, "base64");
+      return !/^v[0-9]{2}/.test(bytes.toString("latin1", 0, 3)) &&
+        !bytes.subarray(0, 8).equals(Buffer.from("01000000d08c9ddf", "hex"));
+    },
   });
   workshop = createWorkshopLookup({ cacheFile: path.join(userData, "workshop-cache.json") });
   worldProfiles = createWorldProfiles({ file: path.join(userData, "world-profiles.json") });

@@ -52,7 +52,7 @@ from contextlib import contextmanager
 
 CONFIG_WRITE_LOCK = threading.RLock()
 
-AGENT_VERSION = "0.1.22"
+AGENT_VERSION = "0.1.24"
 PREFIX = "DST_"
 SHARDS = ("Master", "Caves")
 SCREEN_LABEL = {"Master": u"地面", "Caves": u"洞穴"}
@@ -481,6 +481,9 @@ def privileged_run(command, auth, ctx, timeout=600):
 # --------------------------------------------------------------------------
 # INI 读写（保留注释与顺序）
 # --------------------------------------------------------------------------
+INI_TEXT_FIELDS = {"network.cluster_password", "network.cluster_name", "network.cluster_description", "shard.cluster_key"}
+
+
 class Ini(object):
     def __init__(self):
         self.sections = []  # [{"name": str, "lines": [("raw", text) | ("kv", key, value)]}]
@@ -580,7 +583,8 @@ class Ini(object):
         for section in self.sections:
             for item in section["lines"]:
                 if item[0] == "kv":
-                    result["%s.%s" % (section["name"], item[1])] = parse_ini_value(item[2])
+                    key = "%s.%s" % (section["name"], item[1])
+                    result[key] = item[2] if key.lower() in INI_TEXT_FIELDS else parse_ini_value(item[2])
         return result
 
 
@@ -1700,6 +1704,14 @@ def player_lists_lock(name):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+@contextmanager
+def mod_config_lock():
+    os.makedirs(panel_dir(), exist_ok=True)
+    with CONFIG_WRITE_LOCK, open(os.path.join(panel_dir(), "mod-config.lock"), "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
 def write_player_lists(name, patch):
     for kind, ids in patch.items():
         text = "\n".join(ids)
@@ -2373,6 +2385,18 @@ def stop_shard(name, shard, ctx, save=True, announce=None, wait=30):
     ctx.log(u"%s 已%s" % (session, u"关闭" if stopped else u"关闭失败"))
     return {"shard": shard, "stopped": stopped, "wasRunning": True,
             "message": u"%s：%s" % (session, u"已关闭" if stopped else u"游戏或控制会话仍在运行，请检查日志")}
+
+
+def require_stopped(results):
+    for result in results:
+        if result.get("stopped") is not True:
+            raise AgentError(result.get("message") or u"世界未能关闭，操作已中止", code="stop_failed")
+
+
+def stop_for_storage(name, ctx, shards=None, save=True):
+    for shard in reversed(shards if shards is not None else SHARDS):
+        if is_running(name, shard) or session_exists(name, shard):
+            require_stopped([stop_shard(name, shard, ctx, save=save)])
 
 
 def start_shard(name, shard, ctx, wait=90):
@@ -3555,7 +3579,7 @@ def op_env_clearSaves(params, ctx):
     if params.get("confirm") != u"清空全部存档":
         raise AgentError(u"请确认清空全部存档", code="confirmation")
     for name in cluster_names():
-        op_server_stop({"name": name}, ctx)
+        stop_for_storage(name, ctx)
     target = klei_dir()
     if not os.path.isdir(target):
         return {"cleared": False}
@@ -3572,7 +3596,7 @@ def op_env_uninstallGame(params, ctx):
     if params.get("confirm") != u"卸载游戏":
         raise AgentError(u"请确认卸载游戏服务端", code="confirmation")
     for name in cluster_names():
-        op_server_stop({"name": name}, ctx)
+        stop_for_storage(name, ctx)
     if os.path.isdir(dst_root()):
         shutil.rmtree(dst_root())
     ctx.log(u"游戏服务端已卸载，可重新一键安装")
@@ -3719,16 +3743,11 @@ def op_clusters_delete(params, ctx):
     name = require_cluster(params)
     if params.get("confirm") != name:
         raise AgentError(u"需要确认：confirm 必须等于存档位名称", code="confirm")
-    for shard in SHARDS:
-        if is_running(name, shard):
-            stop_shard(name, shard, ctx, save=True)
+    stop_for_storage(name, ctx)
     target = os.path.join(klei_dir(), PREFIX + name)
     if params.get("backup"):
-        try:
-            backup_cluster(name, ctx, tag="deleted")
-        except (OSError, tarfile.TarError) as exc:
-            ctx.log(u"[警告] 删除前备份失败：%s" % exc)
-    shutil.rmtree(target, ignore_errors=True)
+        backup_cluster(name, ctx, tag="deleted", check_saves=True)
+    shutil.rmtree(target)
     ctx.log(u"存档位 %s 已删除" % name)
     return {"deleted": name}
 
@@ -3790,7 +3809,7 @@ def op_cluster_config_get(params, ctx):
 
 
 def op_cluster_config_set(params, ctx):
-    with CONFIG_WRITE_LOCK:
+    with mod_config_lock():
         name = require_cluster(params)
         ensure_cluster_files(name)
         for shard, raw in (params.get("rawWorld") or {}).items():
@@ -4136,7 +4155,7 @@ def op_mods_list(params, ctx):
 
 
 def op_mods_set(params, ctx):
-    with CONFIG_WRITE_LOCK:
+    with mod_config_lock():
         name = require_cluster(params)
         action = params.get("action")
         if action not in ("add", "remove", "enable", "disable"):
@@ -4169,7 +4188,7 @@ def op_mods_set(params, ctx):
 
 
 def op_mods_copy(params, ctx):
-    with CONFIG_WRITE_LOCK:
+    with mod_config_lock():
         name = require_cluster(params)
         source = params.get("source")
         target = params.get("target")
@@ -4190,7 +4209,7 @@ def op_mods_copy(params, ctx):
 
 
 def op_mods_clear(params, ctx):
-    with CONFIG_WRITE_LOCK:
+    with mod_config_lock():
         name = require_cluster(params)
         for shard in param_shards(params, name):
             write_atomic(os.path.join(shard_dir(name, shard), "modoverrides.lua"), "return {\n}\n")
@@ -4200,21 +4219,22 @@ def op_mods_clear(params, ctx):
 
 
 def op_mods_sync_setup(params, ctx):
-    name = require_cluster(params)
-    ids = set()
-    for shard in SHARDS:
-        entries, error = read_mod_entries(name, shard)
-        if error:
-            raise AgentError(u"%s：%s" % (SCREEN_LABEL[shard], error), code="parse")
-        ids.update(entries.keys())
-    ids.update(mod_setup_ids(read_text(setup_file())) if params.get("keepOthers") else [])
-    ordered = sorted(ids, key=lambda value: int(value))
-    target = setup_file()
-    if not os.path.isdir(os.path.dirname(target)):
-        os.makedirs(os.path.dirname(target))
-    write_atomic(target, "".join('ServerModSetup("%s")\n' % item for item in ordered))
-    ctx.log(u"下载清单已写入 %d 个模组：%s" % (len(ordered), target))
-    return {"count": len(ordered), "ids": ordered, "file": target}
+    with mod_config_lock():
+        name = require_cluster(params)
+        ids = set()
+        for shard in SHARDS:
+            entries, error = read_mod_entries(name, shard)
+            if error:
+                raise AgentError(u"%s：%s" % (SCREEN_LABEL[shard], error), code="parse")
+            ids.update(entries.keys())
+        ids.update(mod_setup_ids(read_text(setup_file())) if params.get("keepOthers") else [])
+        ordered = sorted(ids, key=lambda value: int(value))
+        target = setup_file()
+        if not os.path.isdir(os.path.dirname(target)):
+            os.makedirs(os.path.dirname(target))
+        write_atomic(target, "".join('ServerModSetup("%s")\n' % item for item in ordered))
+        ctx.log(u"下载清单已写入 %d 个模组：%s" % (len(ordered), target))
+        return {"count": len(ordered), "ids": ordered, "file": target}
 
 
 def op_mods_validate(params, ctx):
@@ -4276,7 +4296,7 @@ def validate_lua(text):
 
 
 def op_mods_configSet(params, ctx):
-    with CONFIG_WRITE_LOCK:
+    with mod_config_lock():
         name = require_cluster(params)
         mod_id = str(params.get("id") or "").replace("workshop-", "")
         shard = params.get("shard") if params.get("shard") in SHARDS else "Master"
@@ -4438,7 +4458,9 @@ def op_players_list(params, ctx):
     name = require_cluster(params)
     states = {shard: shard_process(name, shard) for shard in default_shards(name)}
     data = online_players(name, states, force=bool(params.get("refresh")))
-    return dict(data, name=name, count=data["playerCount"], running=any(states.values()))
+    admins = set(read_player_lists(name)["adminlist"])
+    players = [dict(player, adminConfigured=player["klei"] in admins) for player in data["players"]]
+    return dict(data, players=players, name=name, count=data["playerCount"], running=any(states.values()))
 
 
 PLAYER_MODERATION_LOCK = threading.Lock()
@@ -4621,7 +4643,7 @@ def op_server_start(params, ctx):
         if is_running(name, shard):
             if options.get("restartIfRunning", False):
                 room_progress(params, ctx, "stopping", u"正在保存并关闭 %s" % SCREEN_LABEL[shard], shard)
-                stop_shard(name, shard, ctx, save=True, announce=options.get("announce"))
+                require_stopped([stop_shard(name, shard, ctx, save=True, announce=options.get("announce"))])
             else:
                 results.append({"shard": shard, "state": "ok", "message": u"已运行，跳过重复启动"})
                 continue
@@ -5216,9 +5238,21 @@ def op_backups_uploadCommit(params, ctx):
             item["committing"] = False
 
 
+def stream_legacy_backup(filename, output):
+    item = checked_backup(filename)
+    path = item["path"]
+    if not item["legacy"] or os.path.realpath(path) != path:
+        raise AgentError(u"旧备份路径无效", code="bad_file")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise AgentError(u"旧备份必须为普通文件", code="bad_file")
+        shutil.copyfileobj(handle, output, 256 * 1024)
+
+
 def op_backups_downloadInfo(params, ctx):
     item = checked_backup(params.get("file"))
-    return {"file": item["file"], "path": item["path"], "sizeBytes": item["sizeBytes"]}
+    return {"file": item["file"], "path": item["path"], "sizeBytes": item["sizeBytes"], "legacy": item["legacy"]}
 
 
 def backup_identity(path):
@@ -5300,10 +5334,11 @@ def op_backups_create(params, ctx):
         save_cluster_and_wait(name, ctx)
     elif mode is None and any(is_running(name, shard) for shard in SHARDS) and params.get("stopFirst", True):
         ctx.log(u"检测到房间运行中，先安全关闭以保证备份一致")
-        op_server_stop({"name": name, "announce": u"服主：正在备份存档，稍后恢复"}, ctx)
+        stopped = op_server_stop({"name": name, "announce": u"服主：正在备份存档，稍后关闭房间"}, ctx)
+        require_stopped(stopped["results"])
     if file_name is not None and (not params["fileName"] or params.get("autoName")):
         file_name = default_backup_name(name)["fileName"]
-    return backup_cluster(name, ctx, params.get("tag") or "manual", file_name=file_name, check_saves=mode is not None)
+    return backup_cluster(name, ctx, params.get("tag") or "manual", file_name=file_name, check_saves=True)
 
 
 @disk_operation
@@ -5344,9 +5379,7 @@ def op_backups_restore(params, ctx):
                         raw = read_text(path)
                         validate_lua(raw if config == "modoverrides.lua" else world_override_source(raw))
         # 完整校验并提取成功后再关闭目标房间，损坏上传包不会中断游戏。
-        for shard in SHARDS:
-            if is_running(name, shard):
-                stop_shard(name, shard, ctx, save=True)
+        stop_for_storage(name, ctx)
         if item["uploaded"] and os.path.isdir(current):
             original = cluster_dir(name)
             for shard in SHARDS:
@@ -5399,7 +5432,7 @@ def snapshot_slots(name, shard="Master"):
             dirs[:] = []
             continue
         for filename in files:
-            match = re.match(r"^(\d+)\.(meta|zip)$", filename)
+            match = re.fullmatch(r"(\d+)(?:\.(meta|zip))?", filename)
             if not match:
                 continue
             path = os.path.join(root, filename)
@@ -5472,22 +5505,25 @@ def op_characters_resetOnline(params, ctx):
     running = [shard for shard in SHARDS if is_running(name, shard)]
     if not running:
         raise AgentError(u"当前没有运行中的世界", code="not_running")
-    backup = op_backups_create({"name": name, "tag": "before-character-reset"}, ctx)
+    backup = op_backups_create({"name": name, "tag": "before-character-reset", "mode": "save"}, ctx)
     sent = []
     for shard in running:
         if is_running(name, shard):
-            stuff(name, shard, 'for _, p in ipairs(AllPlayers) do if p.userid == %s then c_despawn(p) end end' % lua_string(userid))
+            code, output = stuff(name, shard, 'for _, p in ipairs(AllPlayers) do if p.userid == %s then c_despawn(p) end end' % lua_string(userid))
+            if code:
+                raise AgentError(output or u"角色重置指令发送失败", code="command")
             sent.append(shard)
     if not sent:
         raise AgentError(u"当前没有运行中的世界", code="not_running")
     return {"sent": sent, "backup": backup}
 
 
+@disk_operation
 def op_world_reset(params, ctx):
     name = require_cluster(params)
     if params.get("confirm") != name:
         raise AgentError(u"请确认重置世界的存档位编号", code="confirmation")
-    op_server_stop({"name": name}, ctx)
+    stop_for_storage(name, ctx)
     recovery = os.path.join(panel_dir(), "world-backups", PREFIX + name, str(int(time.time() * 1000)))
     moved = []
     for shard in SHARDS:
@@ -5512,38 +5548,52 @@ def op_saves_snapshots(params, ctx):
             "maxSnapshots": load_ini(os.path.join(cluster_dir(name), "cluster.ini")).get("MISC", "max_snapshots", 5)}
 
 
+@disk_operation
 def op_saves_rollback(params, ctx):
     name = require_cluster(params)
-    count = int(params.get("count") or 1)
+    count = params.get("count", 1)
     mode = params.get("mode") or "crash"
+    if type(count) is not int or count < 1 or mode not in ("live", "crash"):
+        raise AgentError(u"请选择有效回档模式和正整数步数", code="bad_params")
     shards = param_shards(params, name)
     if mode == "live":
         for shard in shards:
             if not is_running(name, shard):
                 raise AgentError(u"%s 未在运行，无法使用游戏内回档" % SCREEN_LABEL[shard], code="not_running")
-            stuff(name, shard, "c_rollback(%d)" % count)
+            code, output = stuff(name, shard, "c_rollback(%d)" % count)
+            if code:
+                raise AgentError(output or u"回档指令发送失败", code="command")
             ctx.log(u"%s：已发送 c_rollback(%d)" % (SCREEN_LABEL[shard], count))
         return {"mode": mode, "rolled": shards}
-    for shard in shards:
-        if is_running(name, shard):
-            stop_shard(name, shard, ctx, save=False, announce=None)
-    removed = []
+    stop_for_storage(name, ctx, shards, save=False)
+    paths = []
     for shard in shards:
         slots = snapshot_slots(name, shard)
-        targets = slots[:count]
-        if not targets:
-            ctx.log(u"%s：没有可回档的存档节点" % SCREEN_LABEL[shard])
-            continue
-        for slot in targets:
-            for path in slot["paths"]:
-                try:
-                    os.remove(path)
-                    removed.append(path)
-                except OSError as exc:
-                    ctx.log(u"[警告] 删除失败 %s：%s" % (path, exc))
-            ctx.log(u"%s：已删除存档节点 %s（%s）" % (SCREEN_LABEL[shard], slot["slot"], slot["createdText"]))
+        folders = {os.path.dirname(path) for slot in slots for path in slot["paths"]}
+        if len(folders) > 1:
+            raise AgentError(u"%s 有多组世界存档，无法确定当前世界，请使用备份恢复" % SCREEN_LABEL[shard], code="ambiguous_save")
+        remaining = slots[count:]
+        if not any(any(not path.endswith(".meta") for path in slot["paths"]) and
+                   any(path.endswith(".meta") for path in slot["paths"]) for slot in remaining):
+            raise AgentError(u"%s 回退后至少要保留一个完整存档节点" % SCREEN_LABEL[shard], code="last_snapshot")
+        for slot in slots[:count]:
+            paths.extend(slot["paths"])
+    # Renames stay on the same filesystem. Restore every moved file if either shard fails.
+    stage = tempfile.mkdtemp(prefix=".dst-rollback-", dir=cluster_dir(name))
+    moved = []
+    try:
+        for path in paths:
+            target = os.path.join(stage, str(len(moved)))
+            os.rename(path, target)
+            moved.append((path, target))
+    except OSError:
+        for original, target in reversed(moved):
+            os.rename(target, original)
+        os.rmdir(stage)
+        raise
+    shutil.rmtree(stage)
     ctx.log(u"回档完成，请重新启动房间")
-    return {"mode": mode, "removed": len(removed),
+    return {"mode": mode, "removed": len(moved),
             "remaining": {shard: snapshot_slots(name, shard) for shard in shards}}
 
 
@@ -5891,7 +5941,9 @@ def run_cron_action(action, cluster, shards, clusters=None):
         if not cluster:
             return {"ok": False, "error": u"缺少存档位"}
         if action == "backup":
-            return {"ok": True, "result": op_backups_create({"name": cluster, "tag": "auto"}, ctx)}
+            with disk_activity_lock():
+                mode = "save" if any(is_running(cluster, shard) for shard in default_shards(cluster)) else "saved"
+                return {"ok": True, "result": op_backups_create({"name": cluster, "tag": "auto", "mode": mode}, ctx)}
         if action == "restart":
             return {"ok": True, "result": op_server_restart({"name": cluster, "shards": shards}, ctx)}
         if action == "stop":
@@ -6095,6 +6147,9 @@ def selftest():
 
 def main(argv):
     mode = argv[1] if len(argv) > 1 else "serve"
+    if mode == "read-legacy-backup" and len(argv) == 3:
+        stream_legacy_backup(argv[2], sys.stdout.buffer)
+        return 0
     if mode == "serve":
         serve()
         return 0

@@ -34,7 +34,7 @@ export function createSaveTransfers({ getSession, chooseUpload, chooseDownload, 
       onEvent({ type: "transfer.progress", id: job.id, phase: "idle", transferred: 0, total: 0 });
     }
   }
-  async function copy(job, session, method, source, destination, size) {
+  async function copy(job, session, method, source, destination, size, legacyBackup = false) {
     check(job, session);
     job.sftp = await session.openFiles?.() || await sftpFactory(session.conn);
     check(job, session);
@@ -43,6 +43,7 @@ export function createSaveTransfers({ getSession, chooseUpload, chooseDownload, 
     await new Promise((resolve, reject) => job.sftp[method](source, destination, {
       mode: 0o600,
       expectedSize: size,
+      legacyBackup,
       step: (done, _chunk, total) => progress(job, phase, done, total),
     }, error => error ? reject(error) : resolve()));
     check(job, session);
@@ -95,7 +96,7 @@ export function createSaveTransfers({ getSession, chooseUpload, chooseDownload, 
         }
         const temporary = path.join(path.dirname(destination), `.dst-download-${job.id}.part`);
         try {
-          await copy(job, session, "fastGet", source.path, temporary, source.sizeBytes);
+          await copy(job, session, "fastGet", source.path, temporary, source.sizeBytes, source.legacy);
           if (fs.statSync(temporary).size !== source.sizeBytes) throw new Error("下载文件大小不一致，请重试");
           if (fs.existsSync(destination)) fs.copyFileSync(destination, `${destination}.bak`);
           fs.renameSync(temporary, destination);

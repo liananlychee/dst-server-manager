@@ -6,31 +6,31 @@
 
 ## 下载
 
-当前 Windows / macOS / Linux 桌面客户端版本：**v0.1.5**，包含服务端管理脚本 **0.1.22**。修复关服时误判进程归属、无法识别带创建时间的 screen 会话的问题。[查看更新记录](CHANGELOG.md)
+当前版本为 **v0.1.6**，内含服务端管理脚本 **0.1.24**。运行中的房间可以定时保存并备份，离线回档会检查地面和洞穴各自剩余的存档。[查看更新记录](CHANGELOG.md)
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.5/DST-Server-Manager-macOS-universal-20261129.dmg) | 挂载后，将应用拖入 Applications |
-| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.5/DST-Server-Manager-Windows-x64-20261129.exe) | 运行安装程序，可选择安装位置 |
-| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.5/DST-Server-Manager-Linux-x86_64-v0.1.5.AppImage) | 添加执行权限后运行 |
-| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.5/DST-Server-Manager-Linux-amd64-v0.1.5.deb) | 使用软件安装器安装 |
+| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.6/DST-Server-Manager-macOS-universal-v0.1.6.dmg) | 挂载后，将应用拖入 Applications |
+| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.6/DST-Server-Manager-Windows-x64-v0.1.6.exe) | 运行安装程序，可选择安装位置 |
+| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.6/DST-Server-Manager-Linux-x86_64-v0.1.6.AppImage) | 添加执行权限后运行 |
+| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.6/DST-Server-Manager-Linux-amd64-v0.1.6.deb) | 使用软件安装器安装 |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
-macOS 应用使用本地 ad-hoc 签名，未做 Apple Developer ID 签名和公证；Windows 安装程序未做代码签名。macOS 两种架构均做启动验证，其中 Intel 架构通过 Rosetta 验证；通过 Mac 原生界面实际连接 Debian 虚拟机，验证地面和洞穴先保存再正常关闭。Windows v0.1.5 已做安装包完整性与内容校验，尚未重新做 Windows 实机验证；此前 v0.1.3 已由用户完成实机安装和连接验证。
+macOS 通用包使用本地 ad-hoc 签名，Windows 安装程序未签名。这一版已校验安装包及内置程序文件，Windows 和 Linux 尚未做本版实机安装、启动验证。
 
 macOS 连接局域网服务器或虚拟机时，按系统提示允许「本地网络」访问。若终端 SSH 正常、面板却提示主机不可达，请检查「系统设置 → 隐私与安全性 → 本地网络」中本应用的授权，再重新连接。更新后系统也可能要求授权应用读取钥匙串中的已保存凭据；在系统弹窗中完成授权，若要求密码则输入 Mac 登录密码，无需修改虚拟机密码。v0.1.4 修复了程序标识与其他 Electron 应用共用 UUID 的问题，补充权限用途说明，连接失败原因会保留在日志中。
 
-Linux v0.1.5 两种包已完成归档完整性、x86_64 架构、应用源码和资源一致性校验，53 个运行文件与 v0.1.5 标签一致，包含世界配置解析及保存关服修复。尚未完成 Linux 桌面启动验证。需要图形桌面；无桌面的游戏服务器继续由桌面客户端通过 SSH 管理。
+Linux 桌面可选 AppImage 或 DEB。没有图形桌面的游戏服务器，用自己电脑上的客户端通过 SSH 管理即可。
 
 AppImage 运行方法：
 
 ```sh
-chmod +x DST-Server-Manager-Linux-x86_64-v0.1.5.AppImage
-./DST-Server-Manager-Linux-x86_64-v0.1.5.AppImage
+chmod +x DST-Server-Manager-Linux-x86_64-v0.1.6.AppImage
+./DST-Server-Manager-Linux-x86_64-v0.1.6.AppImage
 ```
 
-如果系统提示缺少 FUSE，可使用 DEB，或执行 `./DST-Server-Manager-Linux-x86_64-v0.1.5.AppImage --appimage-extract-and-run`。
+如果系统提示缺少 FUSE，可使用 DEB，或执行 `./DST-Server-Manager-Linux-x86_64-v0.1.6.AppImage --appimage-extract-and-run`。
 
 ## 主要功能
 
