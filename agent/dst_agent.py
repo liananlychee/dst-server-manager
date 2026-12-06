@@ -46,13 +46,14 @@ import termios
 import signal
 import urllib.request
 import urllib.error
+import urllib.parse
 from functools import wraps
 from datetime import datetime
 from contextlib import contextmanager
 
 CONFIG_WRITE_LOCK = threading.RLock()
 
-AGENT_VERSION = "0.1.24"
+AGENT_VERSION = "0.1.27"
 PREFIX = "DST_"
 SHARDS = ("Master", "Caves")
 SCREEN_LABEL = {"Master": u"地面", "Caves": u"洞穴"}
@@ -4147,7 +4148,7 @@ def op_mods_list(params, ctx):
                 "enabled": mod_enabled_state(entry) is not False,
                 "options": mod_option_count(entry),
                 "name": installed.get(mod_id),
-                "installed": mod_id in installed,
+                "installed": mod_download_installed(mod_id, shard),
             })
         worlds[shard] = {"exists": os.path.isdir(shard_dir(name, shard)), "mods": mods, "error": error}
     return {"name": name, "worlds": worlds, "setup": setup_ids,
@@ -4346,6 +4347,97 @@ def op_mods_configSet(params, ctx):
 
 
 
+def mod_download_installed(mod_id, shard):
+    paths = [os.path.join(dst_root(), "ugc_mods", "Cluster_1", shard,
+                          "content", "322330", mod_id, "modinfo.lua")]
+    paths += [os.path.join(dst_root(), "mods", "workshop-" + mod_id, "modinfo.lua")]
+    paths += [os.path.join(root, "steamapps", "workshop", "content", "322330", mod_id, "modinfo.lua")
+              for root in (os.path.join(home_dir(), "Steam"), steamcmd_dir())]
+    return any(os.path.isfile(path) and os.path.getsize(path) > 0 for path in paths)
+
+
+def download_legacy_mod(mod_id, ctx, item=None):
+    """Steam 旧版 Workshop ZIP 在游戏内下载超时时，通过官方接口补全。"""
+    if not re.fullmatch(r"[1-9]\d*", mod_id):
+        raise AgentError(u"模组 ID 无效", code="bad_id")
+    if item is None:
+        body = urllib.parse.urlencode({"itemcount": 1, "publishedfileids[0]": mod_id}).encode("ascii")
+        request = urllib.request.Request(
+            "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/", data=body)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            details = json.loads(response.read(1024 * 1024))
+        item = details["response"]["publishedfiledetails"][0]
+    if not isinstance(item, dict) or item.get("result") != 1 or str(item.get("publishedfileid")) != mod_id or item.get("consumer_app_id") != 322330:
+        raise AgentError(u"Steam 无法提供模组 %s 的公开文件" % mod_id, code="download")
+    url = item.get("file_url")
+    if not url:
+        return False
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or not (host.endswith(".steamusercontent.com") or
+                                         host in ("steamuserimages-a.akamaihd.net", "steamusercontent-a.akamaihd.net")):
+        raise AgentError(u"Steam 返回的模组文件地址无效", code="download")
+    size = int(item.get("file_size") or 0)
+    if not 0 < size <= 512 * 1024 ** 2:
+        raise AgentError(u"Steam 返回的模组文件大小无效", code="download")
+    root = os.path.join(dst_root(), "mods")
+    os.makedirs(root, exist_ok=True)
+    ctx.log(u"模组 %s：通过 Steam 官方文件地址补下载" % mod_id)
+    with tempfile.TemporaryDirectory(prefix=".dst-workshop-", dir=root) as temporary:
+        package = os.path.join(temporary, "mod.zip")
+        with urllib.request.urlopen(url, timeout=60) as response, open(package, "wb") as output:
+            written = 0
+            while True:
+                chunk = response.read(min(256 * 1024, size - written + 1))
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > size:
+                    raise ValueError(u"模组下载大小与 Steam 记录不一致")
+                output.write(chunk)
+        if written != size:
+            raise ValueError(u"模组文件下载不完整，请重试")
+        with open(package, "rb") as handle:
+            end = zipfile._EndRecData(handle)
+        if end is None or end[zipfile._ECD_ENTRIES_TOTAL] > 10000 or end[zipfile._ECD_SIZE] > 4 * 1024 ** 2:
+            raise ValueError(u"模组压缩包目录信息无效")
+        stage = os.path.join(temporary, "content")
+        entries, seen, total = [], set(), 0
+        with zipfile.ZipFile(package) as archive:
+            for member in archive.infolist():
+                raw = member.orig_filename.replace("\\", "/")
+                parts = tuple(part for part in raw.split("/") if part not in ("", "."))
+                kind = stat.S_IFMT(member.external_attr >> 16)
+                if (raw.startswith("/") or not parts or ".." in parts or "\x00" in raw or
+                        any(":" in part for part in parts) or parts in seen or
+                        kind not in (0, stat.S_IFREG, stat.S_IFDIR) or member.flag_bits & 1):
+                    raise ValueError(u"模组压缩包包含无效路径或文件类型")
+                seen.add(parts)
+                total += member.file_size
+                if total > 1024 ** 3:
+                    raise ValueError(u"模组解压后的文件过大")
+                entries.append((member, parts, member.file_size, member.is_dir()))
+            extract_save_entries(archive, True, entries, stage)
+        info = os.path.join(stage, "modinfo.lua")
+        if not os.path.isfile(info) or not os.path.getsize(info):
+            raise ValueError(u"模组压缩包缺少 modinfo.lua")
+        target = os.path.join(root, "workshop-" + mod_id)
+        if os.path.islink(target):
+            raise ValueError(u"模组目录不能是符号链接")
+        previous = target + ".pre-download-" + uuid.uuid4().hex
+        existed = os.path.exists(target)
+        if existed:
+            os.rename(target, previous)
+        try:
+            os.rename(stage, target)
+        except OSError:
+            if existed:
+                os.rename(previous, target)
+            raise
+    ctx.log(u"模组 %s：官方文件下载并校验完成" % mod_id)
+    return True
+
+
 @disk_operation
 def op_mods_download(params, ctx):
     name = require_cluster(params)
@@ -4353,6 +4445,10 @@ def op_mods_download(params, ctx):
     if not os.path.isdir(cwd):
         raise AgentError(u"未找到服务端程序，请先安装游戏", code="no_game")
     op_mods_sync_setup({"name": name, "keepOthers": True}, ctx)
+    expected = set(mod_setup_ids(read_text(setup_file())))
+    legacy_details = params.get("legacyDetails") or {}
+    if not isinstance(legacy_details, dict):
+        raise AgentError(u"模组文件信息无效", code="bad_params")
     results = []
     for shard in param_shards(params, name):
         ctx.step(u"下载 %s 所需模组" % SCREEN_LABEL[shard])
@@ -4361,6 +4457,25 @@ def op_mods_download(params, ctx):
         code, output = ctx.run(command, cwd=cwd, timeout=1800)
         if code:
             raise AgentError(u"%s 模组下载失败：%s" % (SCREEN_LABEL[shard], output[-800:]), code="download")
+        statuses = {mod_id: int(status) for status, mod_id in
+                    re.findall(r"OnDownloadPublishedFile\s+\[(\d+)\]\s+(\d+)", output)}
+        failed = {mod_id for mod_id, status in statuses.items() if status != 1}
+        missing = {mod_id for mod_id in expected if not mod_download_installed(mod_id, shard)}
+        recovered, errors = set(), []
+        for mod_id in sorted(failed | missing, key=int):
+            try:
+                if download_legacy_mod(mod_id, ctx, legacy_details.get(mod_id)):
+                    recovered.add(mod_id)
+            except (AgentError, OSError, ValueError, KeyError, IndexError, RuntimeError, zipfile.BadZipFile) as exc:
+                errors.append(u"%s：%s" % (mod_id, str(exc)))
+        remaining = (failed | missing) - recovered
+        timed_out = "DownloadServerMods timed out" in output
+        if remaining or (timed_out and not recovered):
+            ids = ", ".join(sorted(remaining, key=int))
+            reason = u"Steam 下载超时，请检查服务器到 Steam 的网络后重试" if timed_out or 16 in statuses.values() else u"Steam 未能完成模组下载"
+            detail = u"；".join(errors)
+            raise AgentError(u"%s：%s%s%s" % (SCREEN_LABEL[shard], reason,
+                             u"（模组 ID：%s）" % ids if ids else "", u"；" + detail if detail else ""), code="download")
         results.append({"shard": shard, "code": code})
     return {"results": results}
 
@@ -4380,7 +4495,7 @@ def op_mods_deleteFiles(params, ctx):
 def op_mods_repair(params, ctx):
     name = require_cluster(params)
     op_mods_deleteFiles(params, ctx)
-    return op_mods_download({"name": name}, ctx)
+    return op_mods_download({"name": name, "legacyDetails": params.get("legacyDetails") or {}}, ctx)
 
 
 def op_mods_clear_files(params, ctx):
@@ -4629,8 +4744,18 @@ def op_server_start(params, ctx):
     if options.get("downloadMods"):
         room_progress(params, ctx, "mods", u"正在下载／更新模组")
         try:
-            op_mods_download({"name": name, "shards": shards}, ctx)
+            op_mods_download({"name": name, "shards": shards, "legacyDetails": params.get("legacyDetails") or {}}, ctx)
         except AgentError as exc:
+            missing = []
+            for shard in shards:
+                entries, error = read_mod_entries(name, shard)
+                if error:
+                    raise AgentError(u"%s 模组配置无效：%s" % (SCREEN_LABEL[shard], error), code="parse")
+                missing.extend(mod_id for mod_id, entry in entries.items()
+                               if mod_enabled_state(entry) is not False and not mod_download_installed(mod_id, shard))
+            if missing:
+                raise AgentError(u"已启用的模组尚未下载，已取消启动（%s）：%s" %
+                                 (", ".join(sorted(set(missing), key=int)), exc.message), code="download")
             ctx.log(u"[警告] 模组下载失败：%s" % exc.message)
     if options.get("updateGame"):
         room_progress(params, ctx, "game", u"正在检查／更新游戏服务端")

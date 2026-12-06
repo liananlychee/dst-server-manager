@@ -3,12 +3,14 @@ import { deployAgent, startAgentRpc } from "./agent.mjs";
 import { ensurePython } from "./bootstrap.mjs";
 import { inspectRootRuntime, installRootRuntime, rootCommand } from "./root-runtime.mjs";
 import { openRootFiles } from "./root-files.mjs";
+import { fetchLegacyModDetails } from "./workshop.mjs";
 
 /** 一台远程服务器的会话：SSH 连接 + agent RPC + 事件转发。 */
 export class ServerSession {
-  constructor({ record, onEvent, bootstrapAuth, rootAuth, connect = connectSsh }) {
+  constructor({ record, onEvent, bootstrapAuth, rootAuth, connect = connectSsh, legacyModDetails = fetchLegacyModDetails }) {
     this.record = record;
     this.connectTransport = connect;
+    this.legacyModDetails = legacyModDetails;
     this.onEvent = onEvent || (() => {});
     this.conn = null;
     this.rpc = null;
@@ -80,7 +82,21 @@ export class ServerSession {
   async call(method, params = {}) {
     if (this.runtimeBusy) throw new Error("正在切换运行账号，请等待完成");
     if (!this.rpc) throw new Error("尚未连接到服务器");
-    const result = await this.rpc.call(method, params);
+    const rpc = this.rpc;
+    if (method === "mods.download" || method === "mods.repair" ||
+        (method === "server.start" && params.options?.downloadMods)) {
+      const list = await rpc.call("mods.list", { name: params.name });
+      const ids = [...(list.setup || []), ...Object.values(list.worlds || {}).flatMap(world => (world.mods || []).map(mod => mod.id))];
+      try {
+        this.log("正在从本机读取 Steam 模组文件信息...");
+        const legacyDetails = await this.legacyModDetails(ids);
+        params = { ...params, legacyDetails };
+      } catch (error) {
+        this.log(`本机读取 Steam 文件信息失败，继续由服务器下载：${error.message}`);
+      }
+      if (this.rpc !== rpc || this.runtimeBusy) throw new Error("连接已变更，请重新下载模组");
+    }
+    const result = await rpc.call(method, params);
     if (method === "system.info") this.system = result;
     return result;
   }

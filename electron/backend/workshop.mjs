@@ -3,6 +3,38 @@ import path from "node:path";
 
 const TITLE_RE = /<div class="workshopItemTitle"[^>]*>([\s\S]*?)<\/div>/i;
 const AUTHOR_RE = /<div class="workshopItemAuthorName"[^>]*>([\s\S]*?)<\/div>/i;
+
+export async function fetchLegacyModDetails(ids, { fetchImpl = globalThis.fetch } = {}) {
+  const wanted = [...new Set(ids.map(String).filter(id => /^[1-9]\d*$/.test(id)))];
+  const details = {};
+  for (let offset = 0; offset < wanted.length; offset += 100) {
+    const batch = wanted.slice(offset, offset + 100);
+    const body = new URLSearchParams({ itemcount: String(batch.length) });
+    batch.forEach((id, index) => body.set(`publishedfileids[${index}]`, id));
+    const response = await fetchImpl("https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/", {
+      method: "POST", body, signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error(`Steam HTTP ${response.status}`);
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 4 * 1024 * 1024) throw new Error("Steam 返回的模组信息过大");
+      chunks.push(chunk);
+    }
+    const items = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.response?.publishedfiledetails;
+    if (!Array.isArray(items)) throw new Error("Steam 返回的模组信息无效");
+    for (const item of items) {
+      const id = String(item.publishedfileid);
+      if (batch.includes(id) && item.result === 1 && item.consumer_app_id === 322330 && item.file_url) {
+        details[id] = { publishedfileid: id, result: 1, consumer_app_id: 322330,
+          file_url: item.file_url, file_size: item.file_size };
+      }
+    }
+  }
+  return details;
+}
+
 export function parseDetail(html) {
   const title = TITLE_RE.exec(html);
   const author = AUTHOR_RE.exec(html);
