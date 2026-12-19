@@ -31,10 +31,10 @@ local WORLDSETTINGS_GROUP = {bosses = {order=1,text=STRINGS.UI.SANDBOXMENU.BOSSE
 
 
 class TestWorldCatalog(AgentTestCase):
-    def fixture(self):
+    def fixture(self, source=SOURCE):
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, "w") as archive:
-            archive.writestr("scripts/map/customize.lua", SOURCE)
+            archive.writestr("scripts/map/customize.lua", source)
             archive.writestr("scripts/languages/chinese_s.po", u'''msgctxt "STRINGS.UI.CUSTOMIZATIONSCREEN.DEERCLOPS"
 msgid "Deerclops"
 msgstr "独眼巨鹿"
@@ -46,6 +46,14 @@ msgstr "无"
 msgctxt "STRINGS.UI.SANDBOXMENU.ALWAYS"
 msgid "Always"
 msgstr "大量"
+
+msgctxt "STRINGS.UI.SANDBOXMENU.SLIDELONG"
+msgid "Long"
+msgstr "长"
+
+msgctxt "STRINGS.UI.SANDBOXMENU.DAY"
+msgid "Day"
+msgstr "白天"
 ''')
             archive.writestr("scripts/map/tasksets/forest.lua", 'AddTaskSet("default",{name="Forest",location="forest"})')
             archive.writestr("scripts/map/tasksets/caves.lua", 'local cave_data={name="Cave",location="cave"}\nAddTaskSet("cave_default",cave_data)')
@@ -73,6 +81,29 @@ msgstr "大量"
         result = agent.get_world_catalog()
         self.assertEqual(result["source"], "installed")
         self.assertEqual(result["count"], 5)
+
+    def test_concatenated_game_labels_are_translated_without_executing_lua(self):
+        source = SOURCE.replace('text="instant"', 'text=STRINGS.UI.SANDBOXMENU.SLIDELONG.." "..STRINGS.UI.SANDBOXMENU.DAY')
+        with zipfile.ZipFile(self.fixture(source)) as archive:
+            groups = agent.parse_installed_world_catalog(archive)
+        items = {item["key"]: item for group in groups for item in group["items"]}
+        self.assertEqual(items["delay"]["options"][0], [0, u"长 白天"])
+        unsafe = SOURCE.replace('text="instant"', 'text=os.execute("unexpected")')
+        with zipfile.ZipFile(self.fixture(unsafe)) as archive:
+            groups = agent.parse_installed_world_catalog(archive)
+        delay = next(item for group in groups for item in group["items"] if item["key"] == "delay")
+        self.assertEqual(delay["options"][0], [0, "0"])
+
+    def test_builtin_catalog_covers_current_settings_and_native_defaults(self):
+        result = agent.get_world_catalog()
+        items = {item["key"]: item for group in result["catalog"] for item in group["items"]}
+        for key in ("bat_boss", "rocky_boss", "cave_vent_mite", "basicresource_regrowth", "balatro"):
+            self.assertIn(key, items)
+            self.assertTrue(items[key]["options"])
+        self.assertEqual(items["bat_boss"]["shard"], "caves")
+        self.assertEqual(items["ghostenabled"]["default"], "always")
+        self.assertEqual(result["defaults"]["ghostenabled"], "always")
+        self.assertGreaterEqual(result["count"], 248)
 
     def test_world_settings_keep_boolean_number_and_explicit_default_values(self):
         self.make_cluster(caves=False)

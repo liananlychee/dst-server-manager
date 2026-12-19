@@ -381,7 +381,7 @@ export default {
       }
       if (loadedName !== active.name) await load();
       if (destroyed) return;
-      setHTML(root, `${pageHead({ title: "世界设置", desc: "按当前游戏版本读取设置，地图生成类在生成新世界时应用，世界运行类保存并重启后应用。",
+      setHTML(root, `${pageHead({ title: "世界设置", desc: `${catalog.source === "installed" ? "已读取当前服务端" : "使用内置兼容列表"}的 ${catalog.count} 项设置。地图生成类在生成新世界时应用，世界运行类保存并重启后应用。`,
         actions: `${buttonHtml({ label: "重置并重新生成世界", iconName: "trash", kind: "danger", action: "regenerate" })}
           ${buttonHtml({ label: "重新读取", iconName: "refresh", action: "reload" })}
           ${buttonHtml({ label: "保存设置", iconName: "save", kind: "primary", action: "save" })}` })}

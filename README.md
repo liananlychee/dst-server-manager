@@ -6,14 +6,14 @@
 
 ## 下载
 
-当前版本为 **v0.1.7**，内含服务端管理脚本 **0.1.27**。修复旧版模组下载超时、云服务器访问 Steam 详情接口超时，以及下载失败却提示完成的问题。[查看更新记录](CHANGELOG.md)
+当前版本为 **v0.1.8**，内含服务端管理脚本 **0.1.28**。内置 248 项世界设置，修复部分选项的中文标签和默认值，连接后优先读取当前服务端定义。[查看更新记录](CHANGELOG.md)
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.7/DST-Server-Manager-macOS-universal-v0.1.7.dmg) | 挂载后，将应用拖入 Applications |
-| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.7/DST-Server-Manager-Windows-x64-v0.1.7.exe) | 运行安装程序，可选择安装位置 |
-| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.7/DST-Server-Manager-Linux-x86_64-v0.1.7.AppImage) | 添加执行权限后运行 |
-| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.7/DST-Server-Manager-Linux-amd64-v0.1.7.deb) | 使用软件安装器安装 |
+| macOS · Apple Silicon / Intel 通用版 | [下载 DMG](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.8/DST-Server-Manager-macOS-universal-v0.1.8.dmg) | 挂载后，将应用拖入 Applications |
+| Windows · x64 | [下载安装程序 EXE](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.8/DST-Server-Manager-Windows-x64-v0.1.8.exe) | 运行安装程序，可选择安装位置 |
+| Linux · x86_64 便携版 | [下载 AppImage](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.8/DST-Server-Manager-Linux-x86_64-v0.1.8.AppImage) | 添加执行权限后运行 |
+| Ubuntu / Debian · amd64 | [下载 DEB 安装包](https://github.com/liananlychee/dst-server-manager/releases/download/v0.1.8/DST-Server-Manager-Linux-amd64-v0.1.8.deb) | 使用软件安装器安装 |
 
 [所有版本与文件校验值](https://github.com/liananlychee/dst-server-manager/releases)
 
@@ -26,11 +26,11 @@ Linux 桌面可选 AppImage 或 DEB。没有图形桌面的游戏服务器，用
 AppImage 运行方法：
 
 ```sh
-chmod +x DST-Server-Manager-Linux-x86_64-v0.1.7.AppImage
-./DST-Server-Manager-Linux-x86_64-v0.1.7.AppImage
+chmod +x DST-Server-Manager-Linux-x86_64-v0.1.8.AppImage
+./DST-Server-Manager-Linux-x86_64-v0.1.8.AppImage
 ```
 
-如果系统提示缺少 FUSE，可使用 DEB，或执行 `./DST-Server-Manager-Linux-x86_64-v0.1.7.AppImage --appimage-extract-and-run`。
+如果系统提示缺少 FUSE，可使用 DEB，或执行 `./DST-Server-Manager-Linux-x86_64-v0.1.8.AppImage --appimage-extract-and-run`。
 
 ## 主要功能
 
@@ -87,7 +87,7 @@ pnpm run build:linux
 
 产物默认写入 `dist/`，可用 `OUTPUT_DIR` 指定输出目录。构建过程使用独立临时目录并自动清理。也可直接使用 `pnpm run dist:win -- --win nsis --x64`、`pnpm run dist:mac`。
 
-后续发行包统一以版本号结尾，不再使用日期后缀。例如 `DST-Server-Manager-Windows-x64-v0.1.7.exe`、`DST-Server-Manager-macOS-universal-v0.1.7.dmg`；Linux 包同样使用版本号后缀。已发布的 v0.1.5 下载链接保留原文件名。
+后续发行包统一以版本号结尾，不再使用日期后缀。例如 `DST-Server-Manager-Windows-x64-v0.1.8.exe`、`DST-Server-Manager-macOS-universal-v0.1.8.dmg`；Linux 包同样使用版本号后缀。已发布的 v0.1.5 下载链接保留原文件名。
 
 ## 项目结构
 
